@@ -100,19 +100,21 @@ fn capability_interceptor_supplies_the_task_current_value() {
 
 #[test]
 fn host_factory_dispatches_capability_calls() {
+    // A pure `apply` stays on grapheme's typed lane and never asks the host.
+    // `core.value` is still dispatched, so a rejecting host fails the task.
     let calls = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&calls);
     let mut app = App::new();
     let mut surface = mount(
         &mut app,
-        COUNTER,
+        VALUE,
         GraphemeSurface::builder().host_factory(move || {
             seen.fetch_add(1, Ordering::SeqCst);
             Box::new(RejectHost)
         }),
     );
     let err = surface
-        .invoke_action(app.world_mut(), "expose:Inc")
+        .invoke_action(app.world_mut(), "expose:Load")
         .unwrap_err()
         .to_string();
     assert!(err.contains("host-factory-used"), "{err}");

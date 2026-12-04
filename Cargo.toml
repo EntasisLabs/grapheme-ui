@@ -23,14 +23,15 @@ thiserror = "1"
 notify = "6.1.1"
 
 # Language runtime: View IR + headless app session (RFC-0007). No renderer.
-# Pinned to grapheme main at the #58 merge (e9ce543, set_export_ir, which
-# includes the typed-tree merge 97666fcc / PR #57). When a release publishes
-# the typed tree and set_export_ir, replace the git dependency with the
-# crates.io version. grapheme-artifact 0.5.0 comes in transitively.
+# Pinned to grapheme main at the #59 merge (6995db5, typed store values,
+# which includes the #58 merge e9ce543 / set_export_ir and the typed-tree
+# merge 97666fcc / PR #57). When a release publishes the typed tree,
+# set_export_ir, and typed store values, replace the git dependency with
+# the crates.io version. grapheme-artifact 0.5.0 comes in transitively.
 # grapheme-sdk stays on the slim feature. grapheme-runtime defaults are off so
 # its default `stage-b` feature does not pull grapheme-aot-container.
-grapheme-sdk = { git = "https://github.com/EntasisLabs/grapheme", rev = "e9ce5439644e4d3dafa1c3172b5a9c84249268e2", version = "0.11.0", default-features = false, features = ["slim"] }
-grapheme-runtime = { git = "https://github.com/EntasisLabs/grapheme", rev = "e9ce5439644e4d3dafa1c3172b5a9c84249268e2", version = "0.11.0", default-features = false }
+grapheme-sdk = { git = "https://github.com/EntasisLabs/grapheme", rev = "6995db512ab104660f22abf5472a4754c8325749", version = "0.11.0", default-features = false, features = ["slim"] }
+grapheme-runtime = { git = "https://github.com/EntasisLabs/grapheme", rev = "6995db512ab104660f22abf5472a4754c8325749", version = "0.11.0", default-features = false }
 
 # Renderer: opt-in at the *application* Cargo.toml (model A). This bridge is
 # the only crate that depends on both Grapheme and rndr. rndr never depends
