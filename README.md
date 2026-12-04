@@ -104,7 +104,7 @@ cargo test -p grapheme-ui --test harness --test goldens
 UPDATE_GOLDENS=1 cargo test -p grapheme-ui --test goldens
 ```
 
-`crates/grapheme-ui/tests/goldens/` holds a View IR JSON file for the counter and feed-view examples in three states: initial, after a click, and after typing. Those JSON files are compared on every OS. The matching PNGs are offscreen frames from `rndr_render::capture` (the `capture` feature, which turns on rndr's `observe` feature). A channel may differ by 16 (override with `GOLDEN_PIXEL_TOLERANCE`). CI compares the PNGs on Linux with lavapipe. Generate them the same way:
+`crates/grapheme-ui/tests/goldens/` holds a View IR JSON file for the counter and feed-view examples in three states: initial, after a click, and after typing. Those JSON files are compared on every OS. The matching PNGs are offscreen frames from `rndr_render::capture` (the `capture` feature, which turns on rndr's `observe` feature). A channel may differ by 40 (override with `GOLDEN_PIXEL_TOLERANCE`). CI compares the PNGs on Linux with lavapipe. Generate them the same way:
 
 ```sh
 # Point VK_DRIVER_FILES at the lavapipe ICD first.

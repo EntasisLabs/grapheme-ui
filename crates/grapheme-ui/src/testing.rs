@@ -34,10 +34,12 @@ pub const VIEWPORT_HEIGHT: f32 = 360.0;
 
 /// Per-channel absolute difference allowed when a PNG golden is compared.
 ///
-/// Antialiasing on lavapipe can move a coverage byte without moving layout.
-/// A channel past this value fails the golden. `GOLDEN_PIXEL_TOLERANCE`
-/// overrides it for one run.
-pub const PNG_CHANNEL_TOLERANCE: u8 = 16;
+/// Lavapipe's coverage of a thin focus ring moves by a few dozen levels
+/// across Mesa builds and CPU feature sets, without moving layout. The same
+/// Mesa 26.2.4 package differed by 24 between two hosts; Mesa 25 versus 26.2
+/// differed by 36. 40 covers that fringe and still rejects a missing ring or
+/// a wrong fill. `GOLDEN_PIXEL_TOLERANCE` overrides it for one run.
+pub const PNG_CHANNEL_TOLERANCE: u8 = 40;
 
 /// How long [`Harness::settle`] waits for a running store action.
 const SETTLE_WORK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);

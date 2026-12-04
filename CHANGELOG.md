@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **rndr 0.8.0.** The workspace moves from rndr 0.6.0 to 0.8.0 (`rndr`, `rndr_core`, `rndr_ui`, `rndr_render`). Grapheme stays 0.11.0. The projector is still the `WIDGETS` table; no new catalog elements. `CollectionAccess` on groups now sets the new `position`, `set_size`, and `multiselect` fields (`None` / `false`). The harness names the `AccessRole` variants added in 0.7 and 0.8. PNG goldens were recaptured on Mesa 26.2 lavapipe, the same driver CI uses. Pointer focus no longer draws a focus ring (keyboard focus still does), and the focus-ring fringe differs across Mesa versions by more than the channel tolerance of 16. View IR goldens are unchanged.
+- **rndr 0.8.0.** The workspace moves from rndr 0.6.0 to 0.8.0 (`rndr`, `rndr_core`, `rndr_ui`, `rndr_render`). Grapheme stays 0.11.0. The projector is still the `WIDGETS` table; no new catalog elements. `CollectionAccess` on groups now sets the new `position`, `set_size`, and `multiselect` fields (`None` / `false`). The harness names the `AccessRole` variants added in 0.7 and 0.8. PNG goldens were recaptured on Mesa 26.2 lavapipe. Pointer focus no longer draws a focus ring (keyboard focus still does). The focus-ring fringe still differs by up to the mid-30s across lavapipe hosts, so the PNG channel tolerance is 40. View IR goldens are unchanged.
 
 ## [0.3.1] - 2026-11-27
 
