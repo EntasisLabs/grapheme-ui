@@ -68,6 +68,9 @@ impl SurfaceBuilder {
     }
 
     /// Replace the stdlib host. The SDK calls the factory once per invoke.
+    ///
+    /// A pure `apply` stays on the typed lane and does not call the host.
+    /// Capability ops such as `core.value` and `http.get` still do.
     pub fn host_factory<F>(mut self, factory: F) -> Self
     where
         F: Fn() -> Box<dyn CapabilityHost + Send> + Send + Sync + 'static,
