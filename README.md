@@ -17,7 +17,7 @@ host application
 - **Grapheme** never depends on this crate or on rndr.
 - **rndr** never depends on Grapheme or this crate. rndr apps depend on grapheme-ui; rndr itself does not.
 - **Host apps** that want Grapheme UI add `grapheme-ui` to their `Cargo.toml` (opt-in at the app, not inside rndr).
-- This crate depends on **grapheme** (`grapheme-sdk`, `grapheme-runtime`) at git commit `b3996d6` ([grapheme#58](https://github.com/EntasisLabs/grapheme/pull/58): typed view tree from [grapheme#57](https://github.com/EntasisLabs/grapheme/pull/57), plus `set_export_ir`) and **rndr 0.8.0** (`rndr_core`, `rndr_ui`). After #58 merges, point the rev at that merge. When grapheme publishes the API, replace the git dependency with the release. `crates/grapheme-ui/catalog/v1.json` is the element catalog passed on every compile. Default tests stay headless: no window and no GPU.
+- This crate depends on **grapheme** (`grapheme-sdk`, `grapheme-runtime`) at git commit `e9ce543` ([grapheme#58](https://github.com/EntasisLabs/grapheme/pull/58) merged to main: typed view tree from [grapheme#57](https://github.com/EntasisLabs/grapheme/pull/57), plus `set_export_ir`) and **rndr 0.8.0** (`rndr_core`, `rndr_ui`). When grapheme publishes the API, replace the git dependency with the release. `crates/grapheme-ui/catalog/v1.json` is the element catalog passed on every compile. Default tests stay headless: no window and no GPU.
 
 A later convenience re-export on the rndr facade (`features = ["grapheme"]`) is model **B** and is deliberately deferred.
 
