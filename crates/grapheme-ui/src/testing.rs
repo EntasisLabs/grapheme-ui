@@ -958,6 +958,9 @@ fn access_role_name(role: AccessRole) -> &'static str {
         AccessRole::Button => "button",
         AccessRole::Label => "label",
         AccessRole::TextInput => "text_input",
+        AccessRole::SearchInput => "search_input",
+        AccessRole::Switch => "switch",
+        AccessRole::Dialog => "dialog",
         AccessRole::List => "list",
         AccessRole::ListItem => "list_item",
         AccessRole::TabList => "tab_list",
@@ -977,6 +980,15 @@ fn access_role_name(role: AccessRole) -> &'static str {
         AccessRole::Code => "code",
         AccessRole::Tooltip => "tooltip",
         AccessRole::Image => "image",
+        AccessRole::Slider => "slider",
+        AccessRole::SpinButton => "spin_button",
+        AccessRole::Status => "status",
+        AccessRole::Heading => "heading",
+        AccessRole::Paragraph => "paragraph",
+        AccessRole::Link => "link",
+        AccessRole::ProgressIndicator => "progress_indicator",
+        AccessRole::RadioGroup => "radio_group",
+        AccessRole::RadioButton => "radio_button",
     }
 }
 
