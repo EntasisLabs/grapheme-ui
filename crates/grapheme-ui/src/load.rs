@@ -88,6 +88,7 @@ pub fn load_str(
     let mut session = engine
         .store_session(source)
         .map_err(|err| LoadError::one(from_sdk(&err, path)))?;
+    session.set_export_ir(false);
     let snapshot = session
         .mount(glyph)
         .map_err(|err| LoadError::one(from_sdk(&err, path)))?;

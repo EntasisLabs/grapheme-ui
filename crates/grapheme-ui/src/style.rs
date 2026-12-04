@@ -4,15 +4,17 @@
 //! the choice: `"fill"`, a length, `{ "$role": "bg" }`, `"center"`. This module
 //! is the only place those names become rndr types. It does not parse Grapheme.
 
+use crate::error::GraphemeUiError;
+use grapheme_runtime::{
+    Color as AuthoredColor, EvalTree, PropValue, StyleEdges, StyleNumber, StylePadding, StyleSize,
+    StyleSlots, StyleWeight,
+};
 use rndr_core::{
     Absolute, Align, App, Color, Entity, Focus, Input, Items, Justify, Label, Layout, MaxSize,
     Padding, Parent, Schedule, Size, TextStyle, World, hit_test, interaction_pressed,
     system_appearance,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
-use serde_json::Value as JsonValue;
-
-use crate::error::GraphemeUiError;
 
 /// OS appearance is ignored while this resource is present.
 #[derive(Clone, Copy, Debug)]
@@ -142,20 +144,6 @@ pub(crate) fn install(app: &mut App) {
     app.add_system(Schedule::Layout, apply_authored_style);
 }
 
-/// Read `props.style`. Missing style is the default, which changes nothing.
-pub(crate) fn read(node: &JsonValue) -> Result<Style, GraphemeUiError> {
-    let Some(value) = node.pointer("/props/style") else {
-        return Ok(Style::default());
-    };
-    if value.is_null() {
-        return Ok(Style::default());
-    }
-    parse_style(value)
-}
-
-/// Patch `entity`'s layout with the box fields of `style`.
-///
-/// Fields the style omits stay as the widget set them on this sync.
 pub(crate) fn sync_box(world: &mut World, entity: Entity, style: &Style) {
     if let Some(layout) = world.get_mut::<Layout>(entity) {
         if let Some(gap) = style.gap {
@@ -445,67 +433,92 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
     }
 }
 
-fn parse_style(value: &JsonValue) -> Result<Style, GraphemeUiError> {
-    let obj = value
-        .as_object()
-        .ok_or_else(|| GraphemeUiError::Unsupported("style must be an object".to_string()))?;
+/// Read a `style` prop. Missing style is the default, which changes nothing.
+///
+/// `style` is [`StyleSlots`] when the compiler checked it. Anything else is
+/// rejected: a host does not guess at an untyped object.
+pub(crate) fn read(tree: &EvalTree, style: Option<&PropValue>) -> Result<Style, GraphemeUiError> {
+    let Some(value) = style else {
+        return Ok(Style::default());
+    };
+    if matches!(value, PropValue::Unit) {
+        return Ok(Style::default());
+    }
+    let Some(slots) = value.as_style() else {
+        return Err(GraphemeUiError::Unsupported(
+            "style must be an object".to_string(),
+        ));
+    };
+    from_slots(tree, slots)
+}
+
+fn from_slots(tree: &EvalTree, slots: &StyleSlots) -> Result<Style, GraphemeUiError> {
     let mut style = Style::default();
-    for (key, value) in obj {
-        match key.as_str() {
-            "width" => style.width = Some(parse_size("width", value)?),
-            "height" => style.height = Some(parse_size("height", value)?),
-            "min" => {
-                let (width, height) = parse_edges_box("min", value)?;
-                style.min_width = width;
-                style.min_height = height;
-            }
-            "max" => {
-                let (width, height) = parse_edges_box("max", value)?;
-                style.max_width = width;
-                style.max_height = height;
-            }
-            "padding" => style.padding = Some(parse_padding(value)?),
-            "gap" => style.gap = Some(parse_length("gap", value)?),
-            "align" => style.align = Some(parse_align(value)?),
-            "justify" => style.justify = Some(parse_justify(value)?),
-            "fill" => style.paint.fill = Some(parse_color("fill", value)?),
-            "color" => style.paint.ink = Some(parse_color("color", value)?),
-            "size" => style.paint.font_size = Some(parse_length("size", value)?),
-            "weight" => style.paint.weight = Some(parse_weight(value)?),
-            "hover" => style.hover = Some(parse_state("hover", value)?),
-            "pressed" => style.pressed = Some(parse_state("pressed", value)?),
-            "focused" => style.focused = Some(parse_state("focused", value)?),
-            "disabled" => style.disabled = Some(parse_state("disabled", value)?),
-            other => {
-                return Err(GraphemeUiError::Unsupported(format!(
-                    "style property '{other}' is not projected"
-                )));
-            }
-        }
+    if let Some(width) = slots.width {
+        style.width = Some(size_of("width", width)?);
+    }
+    if let Some(height) = slots.height {
+        style.height = Some(size_of("height", height)?);
+    }
+    if let Some(min) = slots.min {
+        let (width, height) = edges_of("min", min)?;
+        style.min_width = width;
+        style.min_height = height;
+    }
+    if let Some(max) = slots.max {
+        let (width, height) = edges_of("max", max)?;
+        style.max_width = width;
+        style.max_height = height;
+    }
+    if let Some(padding) = slots.padding {
+        style.padding = Some(padding_of(padding)?);
+    }
+    if let Some(gap) = slots.gap {
+        style.gap = Some(length_of("gap", gap)?);
+    }
+    if let Some(align) = slots.align {
+        style.align = Some(align_of(tree.resolve(align))?);
+    }
+    if let Some(justify) = slots.justify {
+        style.justify = Some(justify_of(tree.resolve(justify))?);
+    }
+    style.paint = paint_of(tree, slots)?;
+    if let Some(hover) = &slots.hover {
+        style.hover = Some(state_paint("hover", tree, hover)?);
+    }
+    if let Some(pressed) = &slots.pressed {
+        style.pressed = Some(state_paint("pressed", tree, pressed)?);
+    }
+    if let Some(focused) = &slots.focused {
+        style.focused = Some(state_paint("focused", tree, focused)?);
+    }
+    if let Some(disabled) = &slots.disabled {
+        style.disabled = Some(state_paint("disabled", tree, disabled)?);
     }
     Ok(style)
 }
 
-fn parse_state(name: &str, value: &JsonValue) -> Result<Paint, GraphemeUiError> {
-    let obj = value.as_object().ok_or_else(|| {
-        GraphemeUiError::Unsupported(format!("style state '{name}' must be an object"))
-    })?;
+fn paint_of(tree: &EvalTree, slots: &StyleSlots) -> Result<Paint, GraphemeUiError> {
     let mut paint = Paint::default();
-    for (key, value) in obj {
-        match key.as_str() {
-            "fill" => paint.fill = Some(parse_color("fill", value)?),
-            "color" => paint.ink = Some(parse_color("color", value)?),
-            "size" => paint.font_size = Some(parse_length("size", value)?),
-            "weight" => paint.weight = Some(parse_weight(value)?),
-            // Layout inside a state is legal Grapheme. v1 restyles paint only.
-            "width" | "height" | "min" | "max" | "padding" | "gap" | "align" | "justify" => {}
-            other => {
-                return Err(GraphemeUiError::Unsupported(format!(
-                    "style state '{name}' has no property '{other}'"
-                )));
-            }
-        }
+    if let Some(fill) = &slots.fill {
+        paint.fill = Some(color_of("fill", tree, fill)?);
     }
+    if let Some(ink) = &slots.color {
+        paint.ink = Some(color_of("color", tree, ink)?);
+    }
+    if let Some(size) = slots.size {
+        paint.font_size = Some(length_of("size", size)?);
+    }
+    if let Some(weight) = slots.weight {
+        paint.weight = Some(weight_of(tree, weight)?);
+    }
+    Ok(paint)
+}
+
+/// Layout inside a state is legal Grapheme. v1 restyles paint only, and a
+/// state that sets none is a projector error.
+fn state_paint(name: &str, tree: &EvalTree, slots: &StyleSlots) -> Result<Paint, GraphemeUiError> {
+    let paint = paint_of(tree, slots)?;
     if paint.is_empty() {
         return Err(GraphemeUiError::Unsupported(format!(
             "style state '{name}' sets no paint"
@@ -514,100 +527,77 @@ fn parse_state(name: &str, value: &JsonValue) -> Result<Paint, GraphemeUiError> 
     Ok(paint)
 }
 
-fn parse_size(prop: &str, value: &JsonValue) -> Result<Size, GraphemeUiError> {
-    match value {
-        JsonValue::String(text) if text == "fill" => Ok(Size::Fill),
-        JsonValue::String(text) if text == "hug" => Ok(Size::Hug),
-        JsonValue::Number(_) => Ok(Size::Px(parse_length(prop, value)?)),
-        _ => Err(GraphemeUiError::Unsupported(format!(
-            "style property '{prop}' expects fill, hug, or a length, found {value}"
-        ))),
+fn size_of(prop: &str, size: StyleSize) -> Result<Size, GraphemeUiError> {
+    match size {
+        StyleSize::Fill => Ok(Size::Fill),
+        StyleSize::Hug => Ok(Size::Hug),
+        StyleSize::Px(length) => Ok(Size::Px(length_of(prop, length)?)),
     }
 }
 
-fn parse_edges_box(
-    prop: &str,
-    value: &JsonValue,
-) -> Result<(Option<f32>, Option<f32>), GraphemeUiError> {
-    let obj = value.as_object().ok_or_else(|| {
-        GraphemeUiError::Unsupported(format!(
-            "style property '{prop}' expects {{ width, height }}"
-        ))
-    })?;
-    let mut width = None;
-    let mut height = None;
-    for (key, value) in obj {
-        match key.as_str() {
-            "width" => width = Some(parse_length("width", value)?),
-            "height" => height = Some(parse_length("height", value)?),
-            other => {
-                return Err(GraphemeUiError::Unsupported(format!(
-                    "style property '{prop}' has no axis '{other}'"
-                )));
-            }
-        }
-    }
-    if width.is_none() && height.is_none() {
+fn edges_of(prop: &str, edges: StyleEdges) -> Result<(Option<f32>, Option<f32>), GraphemeUiError> {
+    if edges.width.is_none() && edges.height.is_none() {
         return Err(GraphemeUiError::Unsupported(format!(
             "style property '{prop}' needs width, height, or both"
         )));
     }
-    Ok((width, height))
+    Ok((
+        match edges.width {
+            Some(width) => Some(length_of("width", width)?),
+            None => None,
+        },
+        match edges.height {
+            Some(height) => Some(length_of("height", height)?),
+            None => None,
+        },
+    ))
 }
 
-fn parse_padding(value: &JsonValue) -> Result<Edges, GraphemeUiError> {
-    if let Some(length) = value.as_f64() {
-        let length = finite("padding", length)?;
-        return Ok(Edges {
-            top: length,
-            right: length,
-            bottom: length,
-            left: length,
-        });
-    }
-    let obj = value.as_object().ok_or_else(|| {
-        GraphemeUiError::Unsupported(
-            "style property 'padding' expects a length or edge insets".into(),
-        )
-    })?;
-    let mut edges = Edges {
-        top: 0.0,
-        right: 0.0,
-        bottom: 0.0,
-        left: 0.0,
-    };
-    for (key, value) in obj {
-        let length = parse_length(key, value)?;
-        match key.as_str() {
-            "top" => edges.top = length,
-            "right" => edges.right = length,
-            "bottom" => edges.bottom = length,
-            "left" => edges.left = length,
-            other => {
-                return Err(GraphemeUiError::Unsupported(format!(
-                    "style padding has no edge '{other}'"
-                )));
-            }
+fn padding_of(padding: StylePadding) -> Result<Edges, GraphemeUiError> {
+    match padding {
+        StylePadding::Uniform(length) => {
+            let length = length_of("padding", length)?;
+            Ok(Edges {
+                top: length,
+                right: length,
+                bottom: length,
+                left: length,
+            })
         }
+        StylePadding::Edges {
+            top,
+            right,
+            bottom,
+            left,
+        } => Ok(Edges {
+            top: edge_of("top", top)?,
+            right: edge_of("right", right)?,
+            bottom: edge_of("bottom", bottom)?,
+            left: edge_of("left", left)?,
+        }),
     }
-    Ok(edges)
 }
 
-fn parse_align(value: &JsonValue) -> Result<Items, GraphemeUiError> {
-    let name = value.as_str().unwrap_or("");
+fn edge_of(name: &str, value: Option<StyleNumber>) -> Result<f32, GraphemeUiError> {
+    match value {
+        Some(length) => length_of(name, length),
+        None => Ok(0.0),
+    }
+}
+
+fn align_of(name: &str) -> Result<Items, GraphemeUiError> {
     match name {
         "start" => Ok(Items::Start),
         "center" => Ok(Items::Center),
         "end" => Ok(Items::End),
         "stretch" => Ok(Items::Stretch),
         _ => Err(GraphemeUiError::Unsupported(format!(
-            "style property 'align' expects start, center, end, or stretch, found {value}"
+            "style property 'align' expects start, center, end, or stretch, found {name}"
         ))),
     }
 }
 
-fn parse_justify(value: &JsonValue) -> Result<Justify, GraphemeUiError> {
-    let name = value.as_str().unwrap_or("");
+fn justify_of(name: &str) -> Result<Justify, GraphemeUiError> {
     match name {
         "start" => Ok(Justify::Start),
         "center" => Ok(Justify::Center),
@@ -616,26 +606,25 @@ fn parse_justify(value: &JsonValue) -> Result<Justify, GraphemeUiError> {
         "space_around" => Ok(Justify::SpaceAround),
         "space_evenly" => Ok(Justify::SpaceEvenly),
         _ => Err(GraphemeUiError::Unsupported(format!(
-            "style property 'justify' expects start, center, end, space_between, space_around, or space_evenly, found {value}"
+            "style property 'justify' expects start, center, end, space_between, space_around, or space_evenly, found {name}"
         ))),
     }
 }
 
-fn parse_color(prop: &str, value: &JsonValue) -> Result<StyleColor, GraphemeUiError> {
-    if let Some(role) = value.get("$role").and_then(JsonValue::as_str) {
-        return role_color(prop, role);
+fn color_of(
+    prop: &str,
+    tree: &EvalTree,
+    color: &AuthoredColor,
+) -> Result<StyleColor, GraphemeUiError> {
+    match color {
+        AuthoredColor::Role(role) => role_color(prop, tree.resolve(*role)),
+        AuthoredColor::Rgba(rgba) => Ok(StyleColor::Explicit(Color::rgba(
+            rgba.r as f32 / 255.0,
+            rgba.g as f32 / 255.0,
+            rgba.b as f32 / 255.0,
+            rgba.a as f32 / 255.0,
+        ))),
     }
-    if let Some(text) = value.as_str() {
-        if let Some(color) = parse_hex(text) {
-            return Ok(StyleColor::Explicit(color));
-        }
-        if let Ok(color) = role_color(prop, text) {
-            return Ok(color);
-        }
-    }
-    Err(GraphemeUiError::Unsupported(format!(
-        "style property '{prop}' expects a theme role or #rrggbb color, found {value}"
-    )))
 }
 
 pub(crate) fn theme_channels(role: &str, dark: bool) -> Result<[f32; 4], GraphemeUiError> {
@@ -673,61 +662,18 @@ fn role_color(prop: &str, role: &str) -> Result<StyleColor, GraphemeUiError> {
     Ok(StyleColor::Token(token))
 }
 
-fn parse_hex(text: &str) -> Option<Color> {
-    let hex = text.strip_prefix('#')?;
-    let byte = |slice: &str| u8::from_str_radix(slice, 16).ok();
-    let (r, g, b, a) = match hex.len() {
-        3 | 4 => {
-            let chars: Vec<char> = hex.chars().collect();
-            let channel = |index: usize| {
-                let ch = chars.get(index)?;
-                let value = ch.to_digit(16)?;
-                Some((value * 17) as u8)
-            };
-            (
-                channel(0)?,
-                channel(1)?,
-                channel(2)?,
-                if chars.len() == 4 { channel(3)? } else { 255 },
-            )
-        }
-        6 | 8 => (
-            byte(&hex[0..2])?,
-            byte(&hex[2..4])?,
-            byte(&hex[4..6])?,
-            if hex.len() == 8 {
-                byte(&hex[6..8])?
-            } else {
-                255
-            },
-        ),
-        _ => return None,
-    };
-    Some(Color::rgba(
-        r as f32 / 255.0,
-        g as f32 / 255.0,
-        b as f32 / 255.0,
-        a as f32 / 255.0,
-    ))
-}
-
-fn parse_weight(value: &JsonValue) -> Result<u16, GraphemeUiError> {
-    match value {
-        JsonValue::String(text) => match text.as_str() {
+fn weight_of(tree: &EvalTree, weight: StyleWeight) -> Result<u16, GraphemeUiError> {
+    match weight {
+        StyleWeight::Named(name) => match tree.resolve(name) {
             "regular" => Ok(400),
             "medium" => Ok(500),
             "semibold" => Ok(600),
             "bold" => Ok(700),
-            _ => Err(GraphemeUiError::Unsupported(format!(
+            text => Err(GraphemeUiError::Unsupported(format!(
                 "style property 'weight' expects regular, medium, semibold, bold, or 100..=900, found {text}"
             ))),
         },
-        JsonValue::Number(number) => {
-            let int = number.as_u64().ok_or_else(|| {
-                GraphemeUiError::Unsupported(format!(
-                    "style property 'weight' expects an integer from 100 to 900, found {number}"
-                ))
-            })?;
+        StyleWeight::Steps(int) => {
             if (100..=900).contains(&int) {
                 Ok(int as u16)
             } else {
@@ -736,19 +682,11 @@ fn parse_weight(value: &JsonValue) -> Result<u16, GraphemeUiError> {
                 )))
             }
         }
-        _ => Err(GraphemeUiError::Unsupported(format!(
-            "style property 'weight' expects a font weight, found {value}"
-        ))),
     }
 }
 
-fn parse_length(prop: &str, value: &JsonValue) -> Result<f32, GraphemeUiError> {
-    let number = value.as_f64().ok_or_else(|| {
-        GraphemeUiError::Unsupported(format!(
-            "style property '{prop}' expects a length in px, found {value}"
-        ))
-    })?;
-    finite(prop, number)
+fn length_of(prop: &str, number: StyleNumber) -> Result<f32, GraphemeUiError> {
+    finite(prop, number.as_f64())
 }
 
 fn finite(prop: &str, number: f64) -> Result<f32, GraphemeUiError> {

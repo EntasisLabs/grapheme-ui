@@ -43,13 +43,13 @@ fn divider_compiles_projects_and_appears_in_the_access_tree() {
         height: Size::Fill,
         ..Layout::column()
     },));
-    let surface = GraphemeSurface::builder()
+    let mut surface = GraphemeSurface::builder()
         .element_catalog(catalog_with_divider())
         .mount(app.world_mut(), parent, SOURCE, Some("App"))
         .expect("Divider compiles against the extended catalog");
     app.update();
 
-    let ir = surface.ir_root().expect("ir");
+    let ir = surface.ir_root().expect("ir").clone();
     let divider = &ir["children"][0];
     assert_eq!(divider["$prim"], "Divider");
     assert_eq!(divider["role"], "separator");

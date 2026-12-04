@@ -71,7 +71,7 @@ fn collect(node: &JsonValue, out: &mut Vec<IrNode>) {
     }
 }
 
-fn assert_identity(surface: &GraphemeSurface, world: &World) {
+fn assert_identity(surface: &mut GraphemeSurface, world: &World) {
     let mut ir_nodes = Vec::new();
     collect(surface.ir_root().expect("ir"), &mut ir_nodes);
     assert!(!ir_nodes.is_empty());
@@ -190,7 +190,7 @@ fn access_roles_match_projected_buttons_and_labels() {
     let mut surface =
         GraphemeSurface::mount(app.world_mut(), parent, SOURCE, Some("CounterApp")).unwrap();
     app.update();
-    assert_identity(&surface, app.world());
+    assert_identity(&mut surface, app.world());
 
     let increment = surface
         .actions()
@@ -201,7 +201,7 @@ fn access_roles_match_projected_buttons_and_labels() {
         .clone();
     surface.invoke_action(app.world_mut(), &increment).unwrap();
     app.update();
-    assert_identity(&surface, app.world());
+    assert_identity(&mut surface, app.world());
     assert_eq!(
         surface.ir_root().unwrap()["children"][0]["props"]["content"],
         "Count: 1 (doubled: 2)"
@@ -219,9 +219,10 @@ fn text_field_is_a_text_input() {
         height: Size::Fill,
         ..Layout::column()
     },));
-    let surface = GraphemeSurface::mount(app.world_mut(), parent, FEED, Some("FeedApp")).unwrap();
+    let mut surface =
+        GraphemeSurface::mount(app.world_mut(), parent, FEED, Some("FeedApp")).unwrap();
     app.update();
-    assert_identity(&surface, app.world());
+    assert_identity(&mut surface, app.world());
     let search = surface
         .projected_nodes(app.world())
         .into_iter()
