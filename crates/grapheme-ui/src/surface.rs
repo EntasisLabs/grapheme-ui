@@ -59,6 +59,8 @@ pub struct GraphemeSurface {
     root: Entity,
     projection: Projection,
     last: Option<AppSnapshot>,
+    /// View IR root exported on demand. Projection does not build it.
+    ir_export: Option<JsonValue>,
     /// Catalog document used to compile this surface, including reloads.
     catalog: String,
     /// Banner shown over the last good tree when a reload fails to compile.
@@ -98,6 +100,9 @@ impl SurfaceBuilder {
         let catalog = self.catalog_document();
         let engine = self.engine()?;
         let mut session = engine.store_session(source)?;
+        // The projector reads `snapshot.tree`. Building the JSON export here
+        // would put it back on every snapshot and click.
+        session.set_export_ir(false);
         let snapshot = session.mount(glyph)?;
         let bridge = SessionBridge::spawn(session)?;
         let root = world.spawn((Layout {
@@ -112,6 +117,7 @@ impl SurfaceBuilder {
             root,
             projection: Projection::new(),
             last: None,
+            ir_export: None,
             catalog,
             overlay: None,
         };
@@ -400,8 +406,22 @@ impl GraphemeSurface {
     }
 
     /// Evaluated View IR root from the last snapshot.
-    pub fn ir_root(&self) -> Option<&JsonValue> {
-        self.last.as_ref().map(|s| &s.ir["root"])
+    ///
+    /// The session does not build this JSON while projecting. The first call
+    /// exports the typed tree and keeps that document until the next projection.
+    pub fn ir_root(&mut self) -> Option<&JsonValue> {
+        if self.ir_export.is_none() {
+            let snap = self.last.as_ref()?;
+            let doc = if snap.tree.is_evaluated() {
+                snap.ir_json()
+            } else if snap.ir.is_null() {
+                return None;
+            } else {
+                snap.ir.clone()
+            };
+            self.ir_export = doc.get("root").cloned();
+        }
+        self.ir_export.as_ref()
     }
 
     fn project_snapshot(
@@ -409,14 +429,16 @@ impl GraphemeSurface {
         world: &mut World,
         snapshot: AppSnapshot,
     ) -> Result<(), GraphemeUiError> {
-        let root_ir = snapshot
-            .ir
-            .get("root")
-            .ok_or_else(|| GraphemeUiError::Unsupported("app snapshot IR missing root".into()))?;
+        self.ir_export = None;
+        if !snapshot.tree.is_evaluated() {
+            return Err(GraphemeUiError::Unsupported(
+                "app snapshot tree was not evaluated".into(),
+            ));
+        }
         project::project_tree(
             world,
             self.root,
-            root_ir,
+            &snapshot.tree,
             &snapshot.actions,
             &mut self.projection,
         )?;

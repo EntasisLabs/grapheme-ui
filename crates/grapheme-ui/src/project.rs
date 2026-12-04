@@ -1,7 +1,8 @@
-//! Project evaluated View IR nodes onto rndr entities.
+//! Project an evaluated view tree onto rndr entities.
 
 use std::collections::{HashMap, HashSet};
 
+use grapheme_runtime::{EvalNode, EvalTree, PropValue, ViewAction};
 use rndr_core::{
     AccessRole, Axis, Border, CapturesKeys, Children, CollectionAccess, Color, Entity, Focusable,
     Label, Layout, Placeholder, Semantics, Size, TextField, TextOverflow, World, children_of,
@@ -9,7 +10,6 @@ use rndr_core::{
 };
 use rndr_ui::controls::{Button, ButtonProps, HostIntent, host_intent};
 use rndr_ui::{UiId, UiPlugin};
-use serde_json::Value as JsonValue;
 
 use crate::error::GraphemeUiError;
 use crate::style;
@@ -96,19 +96,19 @@ pub fn ensure_ui_plugin(app: &mut rndr_core::App) {
     app.add_plugin(UiPlugin);
 }
 
-/// Project `root` IR under `parent`. Returns the projected root entity.
+/// Project `tree` under `parent`. Returns the projected root entity.
 pub(crate) fn project_tree(
     world: &mut World,
     parent: Entity,
-    root: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    tree: &EvalTree,
+    actions: &[ViewAction],
     proj: &mut Projection,
 ) -> Result<Entity, GraphemeUiError> {
     proj.commands.clear();
     proj.next_cmd = 1;
     proj.text_changes.clear();
     let mut seen = HashSet::new();
-    let entity = project_node(world, parent, root, actions, proj, &mut seen)?;
+    let entity = project_node(world, parent, tree, tree.root(), actions, proj, &mut seen)?;
     // A Hug host slot (the surface root) would otherwise give `height: fill`
     // nothing to fill, and the clip would be empty. Pass fill up one level
     // so it reaches the viewport. Hug roots stay hug, which keeps an
@@ -149,10 +149,11 @@ pub(crate) fn project_tree(
 type ProjectFn = fn(
     &mut World,
     Entity,
+    &EvalTree,
+    &EvalNode,
     &str,
     Option<String>,
-    &JsonValue,
-    &[grapheme_runtime::ViewAction],
+    &[ViewAction],
     &mut Projection,
     &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError>;
@@ -206,15 +207,16 @@ const WIDGETS: &[CatalogWidget] = &[
 fn project_column(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
     seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
     project_group(
-        world, parent, key, role, "Column", node, actions, proj, seen, false,
+        world, parent, tree, node, key, role, "Column", actions, proj, seen, false,
     )
 }
 
@@ -222,15 +224,16 @@ fn project_column(
 fn project_row(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
     seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
     project_group(
-        world, parent, key, role, "Row", node, actions, proj, seen, false,
+        world, parent, tree, node, key, role, "Row", actions, proj, seen, false,
     )
 }
 
@@ -238,87 +241,89 @@ fn project_row(
 fn project_text_widget(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    _actions: &[grapheme_runtime::ViewAction],
+    _actions: &[ViewAction],
     proj: &mut Projection,
     _seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
-    project_text(world, parent, key, role, node, proj)
+    project_text(world, parent, tree, node, key, role, proj)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn project_button_widget(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
     _seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
-    project_button(world, parent, key, role, node, actions, proj)
+    project_button(world, parent, tree, node, key, role, actions, proj)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn project_text_field_widget(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
     _seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
-    project_text_field(world, parent, key, role, node, actions, proj)
+    project_text_field(world, parent, tree, node, key, role, actions, proj)
 }
 
 fn project_node(
     world: &mut World,
     parent: Entity,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    tree: &EvalTree,
+    node: &EvalNode,
+    actions: &[ViewAction],
     proj: &mut Projection,
     seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
-    let key = node
-        .get("key")
-        .and_then(JsonValue::as_str)
-        .ok_or_else(|| GraphemeUiError::Unsupported("View IR node missing key".into()))?
-        .to_string();
-    seen.insert(key.clone());
-    let role = node
-        .get("role")
-        .and_then(JsonValue::as_str)
-        .map(str::to_string);
+    let key = node.key(tree);
+    if key.is_empty() {
+        return Err(GraphemeUiError::Unsupported(
+            "View IR node missing key".into(),
+        ));
+    }
+    let key_owned = key.to_string();
+    seen.insert(key_owned.clone());
+    let role = node.role(tree).map(str::to_string);
 
-    if let Some(prim) = node.get("$prim").and_then(JsonValue::as_str) {
+    if let Some(prim) = node.prim(tree) {
         let Some(widget) = WIDGETS.iter().find(|widget| widget.name == prim) else {
             return Err(GraphemeUiError::Unsupported(format!(
                 "primitive '{prim}' is not in the GraphemeUI v1 catalog"
             )));
         };
-        if proj.kinds.get(&key).is_some_and(|kind| kind != prim) {
-            proj.evict_subtree(world, &key);
+        if proj.kinds.get(&key_owned).is_some_and(|kind| kind != prim) {
+            proj.evict_subtree(world, &key_owned);
         }
-        proj.kinds.insert(key.clone(), prim.to_string());
-        (widget.project)(world, parent, &key, role, node, actions, proj, seen)
-    } else if node.get("$view").is_some() {
-        // Inlined view reference: the evaluated tree already has $prim on the
-        // same node (see StoreSession). If only $view remains, treat children.
-        if node.get("$prim").is_some() {
-            unreachable!("handled above");
-        }
-        // Fallback: project first child or empty group.
+        proj.kinds.insert(key_owned.clone(), prim.to_string());
+        (widget.project)(
+            world, parent, tree, node, &key_owned, role, actions, proj, seen,
+        )
+    } else if node.view_name(tree).is_some() {
+        // Inlined view reference: the evaluated tree already has a prim on the
+        // same node (see StoreSession). If only the view name remains, treat
+        // children as a column.
         project_group(
-            world, parent, &key, role, "Column", node, actions, proj, seen, false,
+            world, parent, tree, node, &key_owned, role, "Column", actions, proj, seen, false,
         )
     } else {
         Err(GraphemeUiError::Unsupported(format!(
-            "node '{key}' has neither $prim nor $view"
+            "node '{key_owned}' has neither $prim nor $view"
         )))
     }
 }
@@ -327,15 +332,16 @@ fn project_node(
 fn project_stack(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
     seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
     project_group(
-        world, parent, key, role, "Stack", node, actions, proj, seen, true,
+        world, parent, tree, node, key, role, "Stack", actions, proj, seen, true,
     )
 }
 
@@ -343,10 +349,11 @@ fn project_stack(
 fn project_spacer(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    _actions: &[grapheme_runtime::ViewAction],
+    _actions: &[ViewAction],
     proj: &mut Projection,
     _seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
@@ -372,7 +379,7 @@ fn project_spacer(
         proj.entities.insert(key.to_string(), entity);
         entity
     };
-    let authored = style::read(node)?;
+    let authored = style::read(tree, node.prop(tree, "style"))?;
     style::sync_box(world, entity, &authored);
     style::sync_paint(world, entity, &authored);
     world.insert(
@@ -389,19 +396,17 @@ fn project_spacer(
 fn project_group(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
     prim: &str,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
     seen: &mut HashSet<String>,
     overlay: bool,
 ) -> Result<Entity, GraphemeUiError> {
-    let gap = node
-        .pointer("/props/gap")
-        .and_then(JsonValue::as_f64)
-        .unwrap_or(0.0) as f32;
+    let gap = node.prop_f64(tree, "gap").unwrap_or(0.0) as f32;
     let axis = if prim == "Row" {
         Axis::Row
     } else {
@@ -425,7 +430,7 @@ fn project_group(
         proj.entities.insert(key.to_string(), entity);
         entity
     };
-    let authored = style::read(node)?;
+    let authored = style::read(tree, node.prop(tree, "style"))?;
     style::sync_box(world, entity, &authored);
     style::sync_paint(world, entity, &authored);
     world.insert(
@@ -450,10 +455,19 @@ fn project_group(
             multiselect: false,
         },
     );
-    if let Some(children) = node.get("children").and_then(JsonValue::as_array) {
-        let mut order = Vec::with_capacity(children.len());
-        for child in children {
-            order.push(project_node(world, entity, child, actions, proj, seen)?);
+    let child_ids: Vec<_> = node.children().to_vec();
+    if !child_ids.is_empty() {
+        let mut order = Vec::with_capacity(child_ids.len());
+        for id in child_ids {
+            order.push(project_node(
+                world,
+                entity,
+                tree,
+                tree.node(id),
+                actions,
+                proj,
+                seen,
+            )?);
         }
         // `set_parent` appends a new child and leaves an existing one where it
         // is. An `if` that turns on, or a `for` whose keys reorder, would
@@ -490,16 +504,16 @@ fn order_children(world: &mut World, parent: Entity, order: &[Entity]) {
 fn project_divider(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    _actions: &[grapheme_runtime::ViewAction],
+    _actions: &[ViewAction],
     proj: &mut Projection,
     _seen: &mut HashSet<String>,
 ) -> Result<Entity, GraphemeUiError> {
     let text = node
-        .pointer("/props/label")
-        .and_then(JsonValue::as_str)
+        .prop_str(tree, "label")
         .filter(|label| !label.is_empty())
         .unwrap_or("Divider")
         .to_string();
@@ -520,7 +534,7 @@ fn project_divider(
         proj.entities.insert(key.to_string(), e);
         e
     };
-    let authored = style::read(node)?;
+    let authored = style::read(tree, node.prop(tree, "style"))?;
     style::sync_box(world, entity, &authored);
     style::sync_paint(world, entity, &authored);
     world.insert(
@@ -536,15 +550,13 @@ fn project_divider(
 fn project_text(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
     proj: &mut Projection,
 ) -> Result<Entity, GraphemeUiError> {
-    let content = node
-        .pointer("/props/content")
-        .map(json_to_label)
-        .unwrap_or_default();
+    let content = prop_label(tree, node, "content").unwrap_or_default();
     let entity = if let Some(&existing) = proj.entities.get(key) {
         if let Some(label) = world.get_mut::<Label>(existing) {
             label.text = content.clone();
@@ -558,7 +570,7 @@ fn project_text(
     };
     // A bare label is not measured, so the Count line never receives a rect.
     world.insert(entity, text_layout());
-    let authored = style::read(node)?;
+    let authored = style::read(tree, node.prop(tree, "style"))?;
     style::sync_box(world, entity, &authored);
     style::sync_paint(world, entity, &authored);
     world.insert(
@@ -571,39 +583,25 @@ fn project_text(
     Ok(entity)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn project_button(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
 ) -> Result<Entity, GraphemeUiError> {
-    let label = node
-        .pointer("/props/label")
-        .and_then(JsonValue::as_str)
-        .unwrap_or("Button")
-        .to_string();
-    let enabled = node
-        .pointer("/props/enabled")
-        .and_then(JsonValue::as_bool)
-        .unwrap_or(true);
-    let action_id = node
-        .pointer("/events/click/id")
-        .and_then(JsonValue::as_str)
-        .or_else(|| {
-            actions
-                .iter()
-                .find(|a| a.key == key && a.event == "click")
-                .map(|a| a.id.as_str())
-        })
-        .ok_or_else(|| {
-            GraphemeUiError::Unsupported(format!(
-                "button '{key}' has no click action id in IR or action list"
-            ))
-        })?;
-    let cmd = proj.command_for(action_id);
+    let label = node.prop_str(tree, "label").unwrap_or("Button").to_string();
+    let enabled = node.prop_bool(tree, "enabled").unwrap_or(true);
+    let action_id = event_action_id(tree, node, actions, key, "click").ok_or_else(|| {
+        GraphemeUiError::Unsupported(format!(
+            "button '{key}' has no click action id in IR or action list"
+        ))
+    })?;
+    let cmd = proj.command_for(&action_id);
     let mut props = ButtonProps::new(label, HostIntent::Command(cmd));
     props.enabled = enabled;
     let ui_id = proj.ui_id_for(key);
@@ -612,7 +610,7 @@ fn project_button(
     // as padding only, so the label wraps down a few dozen pixels ("In",
     // "A 5"). Hug the whole control so it sizes to the label.
     hug_width(world, handle.root);
-    let authored = style::read(node)?;
+    let authored = style::read(tree, node.prop(tree, "style"))?;
     if let Some(face) = style::button_face(world, handle.label) {
         style::sync_button(world, handle.root, face, handle.label, enabled, &authored);
     }
@@ -627,27 +625,21 @@ fn project_button(
     Ok(handle.root)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn project_text_field(
     world: &mut World,
     parent: Entity,
+    tree: &EvalTree,
+    node: &EvalNode,
     key: &str,
     role: Option<String>,
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    actions: &[ViewAction],
     proj: &mut Projection,
 ) -> Result<Entity, GraphemeUiError> {
-    let value = node
-        .pointer("/props/value")
-        .map(json_to_label)
-        .unwrap_or_default();
-    let placeholder = node
-        .pointer("/props/placeholder")
-        .and_then(JsonValue::as_str)
-        .unwrap_or("")
-        .to_string();
+    let value = prop_label(tree, node, "value").unwrap_or_default();
+    let placeholder = node.prop_str(tree, "placeholder").unwrap_or("").to_string();
     let name = node
-        .pointer("/props/label")
-        .and_then(JsonValue::as_str)
+        .prop_str(tree, "label")
         .filter(|label| !label.trim().is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| "Text field".to_string());
@@ -700,30 +692,36 @@ fn project_text_field(
             role: role.or_else(|| Some("textbox".into())),
         },
     );
-    if let Some(action_id) = event_action_id(node, actions, key, "change") {
+    if let Some(action_id) = event_action_id(tree, node, actions, key, "change") {
         proj.text_changes.insert(entity, action_id);
     }
-    let authored = style::read(node)?;
+    let authored = style::read(tree, node.prop(tree, "style"))?;
     style::sync_box(world, entity, &authored);
     style::sync_paint(world, entity, &authored);
     Ok(entity)
 }
 
 fn event_action_id(
-    node: &JsonValue,
-    actions: &[grapheme_runtime::ViewAction],
+    tree: &EvalTree,
+    node: &EvalNode,
+    actions: &[ViewAction],
     key: &str,
     event: &str,
 ) -> Option<String> {
-    node.pointer(&format!("/events/{event}/id"))
-        .and_then(JsonValue::as_str)
-        .or_else(|| {
-            actions
-                .iter()
-                .find(|action| action.key == key && action.event == event)
-                .map(|action| action.id.as_str())
-        })
-        .map(str::to_string)
+    node.event_id(tree, event).map(str::to_string).or_else(|| {
+        actions
+            .iter()
+            .find(|action| action.key == key && action.event == event)
+            .map(|action| action.id.clone())
+    })
+}
+
+/// Label text for a prop: strings unquoted, null empty, everything else compact JSON.
+fn prop_label(tree: &EvalTree, node: &EvalNode, name: &str) -> Option<String> {
+    match node.prop(tree, name)? {
+        PropValue::Unit => Some(String::new()),
+        _ => node.prop_display(tree, name),
+    }
 }
 
 fn text_layout() -> Layout {
@@ -749,16 +747,6 @@ fn hug_width(world: &mut World, entity: Entity) {
     let children = children_of(world, entity);
     for child in children {
         hug_width(world, child);
-    }
-}
-
-fn json_to_label(value: &JsonValue) -> String {
-    match value {
-        JsonValue::String(s) => s.clone(),
-        JsonValue::Number(n) => n.to_string(),
-        JsonValue::Bool(b) => b.to_string(),
-        JsonValue::Null => String::new(),
-        other => other.to_string(),
     }
 }
 

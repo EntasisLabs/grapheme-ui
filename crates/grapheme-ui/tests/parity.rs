@@ -23,10 +23,10 @@ fn projected_keys_and_roles_match_view_ir() {
     let mut app = App::new();
     install(&mut app);
     let parent = app.world_mut().spawn((Layout::column(),));
-    let surface =
+    let mut surface =
         GraphemeSurface::mount(app.world_mut(), parent, SOURCE, Some("CounterApp")).unwrap();
 
-    let ir = surface.ir_root().unwrap();
+    let ir = surface.ir_root().unwrap().clone();
     let projected = surface.projected_nodes(app.world());
     let keys: Vec<_> = projected.iter().map(|n| n.key.as_str()).collect();
 

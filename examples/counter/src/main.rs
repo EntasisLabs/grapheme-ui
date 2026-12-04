@@ -40,18 +40,15 @@ fn main() {
     let commit = surface
         .invoke_action(app.world_mut(), &increment)
         .expect("invoke Increment");
-    let after = surface.snapshot().expect("synced after click");
+    let after_revision = surface.snapshot().expect("synced after click").revision;
+    let label = surface.ir_root().expect("view")["children"][0]["props"]["content"].clone();
     println!(
-        "after click: revision {} diff={}",
-        commit.revision,
+        "after click: revision {after_revision} diff={}",
         commit
             .committed
             .as_ref()
             .map(|r| serde_json::to_string(&r.diff).unwrap_or_else(|_| "{}".into()))
             .unwrap_or_else(|| "{}".into())
     );
-    println!(
-        "label now: {}",
-        after.ir["root"]["children"][0]["props"]["content"]
-    );
+    println!("label now: {label}");
 }
