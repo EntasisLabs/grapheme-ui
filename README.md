@@ -17,7 +17,7 @@ host application
 - **Grapheme** never depends on this crate or on rndr.
 - **rndr** never depends on Grapheme or this crate. rndr apps depend on grapheme-ui; rndr itself does not.
 - **Host apps** that want Grapheme UI add `grapheme-ui` to their `Cargo.toml` (opt-in at the app, not inside rndr).
-- This crate depends on the published **grapheme 0.11.0** family (`grapheme-sdk`, `grapheme-runtime`) and **rndr 0.6.0** (`rndr_core`, `rndr_ui`). `crates/grapheme-ui/catalog/v1.json` is the element catalog passed on every compile. Default tests stay headless: no window and no GPU.
+- This crate depends on the published **grapheme 0.11.0** family (`grapheme-sdk`, `grapheme-runtime`) and **rndr 0.8.0** (`rndr_core`, `rndr_ui`). `crates/grapheme-ui/catalog/v1.json` is the element catalog passed on every compile. Default tests stay headless: no window and no GPU.
 
 A later convenience re-export on the rndr facade (`features = ["grapheme"]`) is model **B** and is deliberately deferred.
 
@@ -104,7 +104,7 @@ cargo test -p grapheme-ui --test harness --test goldens
 UPDATE_GOLDENS=1 cargo test -p grapheme-ui --test goldens
 ```
 
-`crates/grapheme-ui/tests/goldens/` holds a View IR JSON file for the counter and feed-view examples in three states: initial, after a click, and after typing. Those JSON files are compared on every OS. The matching PNGs are offscreen frames from `rndr_render::capture` (the `capture` feature, which turns on rndr's `observe` feature). A channel may differ by 16 (override with `GOLDEN_PIXEL_TOLERANCE`). CI compares the PNGs on Linux with lavapipe. Generate them the same way:
+`crates/grapheme-ui/tests/goldens/` holds a View IR JSON file for the counter and feed-view examples in three states: initial, after a click, and after typing. Those JSON files are compared on every OS. The matching PNGs are offscreen frames from `rndr_render::capture` (the `capture` feature, which turns on rndr's `observe` feature). A channel may differ by 40 (override with `GOLDEN_PIXEL_TOLERANCE`). CI compares the PNGs on Linux with lavapipe. Generate them the same way:
 
 ```sh
 # Point VK_DRIVER_FILES at the lavapipe ICD first.

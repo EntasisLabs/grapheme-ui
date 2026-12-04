@@ -444,6 +444,10 @@ fn project_group(
             expanded: None,
             level: None,
             parent: None,
+            // Groups do not publish a sibling index or a multi-select.
+            position: None,
+            set_size: None,
+            multiselect: false,
         },
     );
     if let Some(children) = node.get("children").and_then(JsonValue::as_array) {

@@ -22,7 +22,7 @@ desktop = [
     "rndr_render/parley",
     "rndr_render/accesskit",
 ]
-# Offscreen PNG capture for golden tests. Uses rndr 0.6 `observe` and the
+# Offscreen PNG capture for golden tests. Uses rndr 0.8 `observe` and the
 # builtin text engine (no Parley), so pixels stay on the software adapter
 # instead of the desktop font backend. Default tests do not enable this.
 capture = ["dep:rndr_render", "rndr_render/observe", "dep:png"]

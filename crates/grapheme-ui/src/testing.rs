@@ -34,10 +34,12 @@ pub const VIEWPORT_HEIGHT: f32 = 360.0;
 
 /// Per-channel absolute difference allowed when a PNG golden is compared.
 ///
-/// Antialiasing on lavapipe can move a coverage byte without moving layout.
-/// A channel past this value fails the golden. `GOLDEN_PIXEL_TOLERANCE`
-/// overrides it for one run.
-pub const PNG_CHANNEL_TOLERANCE: u8 = 16;
+/// Lavapipe's coverage of a thin focus ring moves by a few dozen levels
+/// across Mesa builds and CPU feature sets, without moving layout. The same
+/// Mesa 26.2.4 package differed by 24 between two hosts; Mesa 25 versus 26.2
+/// differed by 36. 40 covers that fringe and still rejects a missing ring or
+/// a wrong fill. `GOLDEN_PIXEL_TOLERANCE` overrides it for one run.
+pub const PNG_CHANNEL_TOLERANCE: u8 = 40;
 
 /// How long [`Harness::settle`] waits for a running store action.
 const SETTLE_WORK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -958,6 +960,9 @@ fn access_role_name(role: AccessRole) -> &'static str {
         AccessRole::Button => "button",
         AccessRole::Label => "label",
         AccessRole::TextInput => "text_input",
+        AccessRole::SearchInput => "search_input",
+        AccessRole::Switch => "switch",
+        AccessRole::Dialog => "dialog",
         AccessRole::List => "list",
         AccessRole::ListItem => "list_item",
         AccessRole::TabList => "tab_list",
@@ -977,6 +982,15 @@ fn access_role_name(role: AccessRole) -> &'static str {
         AccessRole::Code => "code",
         AccessRole::Tooltip => "tooltip",
         AccessRole::Image => "image",
+        AccessRole::Slider => "slider",
+        AccessRole::SpinButton => "spin_button",
+        AccessRole::Status => "status",
+        AccessRole::Heading => "heading",
+        AccessRole::Paragraph => "paragraph",
+        AccessRole::Link => "link",
+        AccessRole::ProgressIndicator => "progress_indicator",
+        AccessRole::RadioGroup => "radio_group",
+        AccessRole::RadioButton => "radio_button",
     }
 }
 
