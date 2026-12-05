@@ -424,31 +424,35 @@ fn find_label(world: &World, entity: Entity) -> Option<Entity> {
 /// The eight built-in adapters. `Text` and `Button` use the rndr-view v0
 /// catalog entries and these projectors, so a screen that does not set `role`
 /// or `variant` keeps its previous look.
+///
+/// These two projectors will be removed once rndr_view's projectors match
+/// that look. Until then, last registration wins: `register_all` of the v0
+/// bundle again replaces them.
 pub(crate) fn builtin_adapters() -> Vec<ElementAdapter> {
     vec![
         adapter(
-            registry::v1_element("Column"),
+            registry::layout_element("Column"),
             project_group,
             update_group,
             vec![],
             evict_noop,
         ),
         adapter(
-            registry::v1_element("Row"),
+            registry::layout_element("Row"),
             project_group,
             update_group,
             vec![],
             evict_noop,
         ),
         adapter(
-            registry::v1_element("Stack"),
+            registry::layout_element("Stack"),
             project_group,
             update_group,
             vec![],
             evict_noop,
         ),
         adapter(
-            registry::v1_element("Spacer"),
+            registry::layout_element("Spacer"),
             project_spacer,
             update_spacer,
             vec![],
@@ -473,7 +477,7 @@ pub(crate) fn builtin_adapters() -> Vec<ElementAdapter> {
             evict_noop,
         ),
         adapter(
-            registry::v1_element("TextField"),
+            registry::layout_element("TextField"),
             project_text_field,
             update_text_field,
             vec![registry::route("TextChanged", "change", drain_text_changed)],

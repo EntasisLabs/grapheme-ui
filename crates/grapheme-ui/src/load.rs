@@ -81,6 +81,14 @@ pub fn load_str(
     path: Option<&Path>,
     glyph: Option<&str>,
 ) -> Result<LoadedProgram, LoadError> {
+    if let Some((line, column)) = crate::registry::retired_catalog_in_source(source) {
+        return Err(LoadError::one(Diagnostic {
+            message: crate::registry::retired_catalog_diagnostic(),
+            file: path.map(|path| path.display().to_string()),
+            line: Some(line),
+            column: Some(column),
+        }));
+    }
     let catalog = crate::registry::AdapterRegistry::standard().catalog_json();
     let engine = GraphemeEngine::builder()
         .element_catalog(&catalog)

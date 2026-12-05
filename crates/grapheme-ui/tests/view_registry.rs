@@ -145,6 +145,27 @@ glyph App on S { V }
 }
 
 #[test]
+fn a_v1_catalog_document_points_at_v2() {
+    let mut app = App::new();
+    install(&mut app);
+    let parent = app.world_mut().spawn((Layout::column(),));
+    let mounted = GraphemeSurface::builder()
+        .element_catalog(r#"{"$catalog":"grapheme-ui/v1","elements":[]}"#)
+        .mount(app.world_mut(), parent, "state S { n: Int = 0 }\n", None);
+    let err = match mounted {
+        Ok(_) => panic!("grapheme-ui/v1 should not mount"),
+        Err(err) => err,
+    };
+    let message = err.to_string();
+    assert!(message.contains("grapheme-ui/v1"), "{message}");
+    assert!(message.contains("grapheme-ui/v2"), "{message}");
+    assert!(
+        message.contains("no longer accepts child elements"),
+        "{message}"
+    );
+}
+
+#[test]
 fn removed_button_child_and_unknown_prop_are_compile_diagnostics() {
     let child = r#"
 state S { n: Int = 0 }
@@ -173,7 +194,8 @@ glyph App on S { V }
     let err = load_str(renamed, None, None).unwrap_err();
     let message = &err.diagnostics[0].message;
     assert!(message.contains("has no prop 'text'"), "{message}");
-    assert!(message.contains("No v1 prop was renamed"), "{message}");
+    assert!(message.contains("No prop was renamed"), "{message}");
+    assert!(message.contains("grapheme-ui/v2"), "{message}");
     assert!(message.contains("`label`"), "{message}");
     assert!(message.contains("`variant`"), "{message}");
 }

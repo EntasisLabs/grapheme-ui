@@ -101,6 +101,12 @@ impl SurfaceBuilder {
         source: &str,
         glyph: Option<&str>,
     ) -> Result<GraphemeSurface, GraphemeUiError> {
+        if let Some((line, column)) = crate::registry::retired_catalog_in_source(source) {
+            return Err(GraphemeUiError::Usage(format!(
+                "{line}:{column}: {}",
+                crate::registry::retired_catalog_diagnostic()
+            )));
+        }
         let catalog = self.catalog_document();
         let registry = self.adapters().clone();
         let engine = self.engine()?;
@@ -177,6 +183,30 @@ impl GraphemeSurface {
         source: &str,
         file: Option<&Path>,
     ) -> Result<(), GraphemeUiError> {
+        if let Some((line, column)) = crate::registry::retired_catalog_in_source(source) {
+            self.show_overlay(
+                world,
+                &Diagnostic {
+                    message: crate::registry::retired_catalog_diagnostic(),
+                    file: file.map(|path| path.display().to_string()),
+                    line: Some(line),
+                    column: Some(column),
+                },
+            );
+            return Ok(());
+        }
+        if crate::registry::catalog_id_retired(&self.catalog) {
+            self.show_overlay(
+                world,
+                &Diagnostic {
+                    message: crate::registry::retired_catalog_diagnostic(),
+                    file: file.map(|path| path.display().to_string()),
+                    line: None,
+                    column: None,
+                },
+            );
+            return Ok(());
+        }
         let engine = GraphemeEngine::builder()
             .element_catalog(&self.catalog)?
             .build();

@@ -61,7 +61,7 @@ fn unknown_element_names_the_catalog_and_has_a_position() {
     let diagnostic = &err.diagnostics[0];
     assert!(
         diagnostic.message.contains("unknown element 'Grid'")
-            && diagnostic.message.contains("catalog 'grapheme-ui/v1'"),
+            && diagnostic.message.contains("catalog 'grapheme-ui/v2'"),
         "{}",
         diagnostic.message
     );
@@ -103,6 +103,33 @@ glyph App on S { V }
     let rendered = err.to_string();
     assert!(
         rendered.starts_with("typed.gr:5:"),
+        "formatted diagnostic should lead with the file and line: {rendered}"
+    );
+}
+
+#[test]
+fn a_source_that_names_v1_points_at_v2() {
+    let err = load_str(
+        "state S { n: Int = 0 }\n// catalog grapheme-ui/v1\n",
+        Some(Path::new("old.gr")),
+        None,
+    )
+    .unwrap_err();
+    let diagnostic = &err.diagnostics[0];
+    assert!(
+        diagnostic.message.contains("grapheme-ui/v2")
+            && diagnostic
+                .message
+                .contains("no longer accepts child elements"),
+        "{}",
+        diagnostic.message
+    );
+    assert_eq!(diagnostic.file.as_deref(), Some("old.gr"));
+    assert_eq!(diagnostic.line, Some(2));
+    assert!(diagnostic.column.is_some(), "{diagnostic:?}");
+    let rendered = err.to_string();
+    assert!(
+        rendered.starts_with("old.gr:2:"),
         "formatted diagnostic should lead with the file and line: {rendered}"
     );
 }

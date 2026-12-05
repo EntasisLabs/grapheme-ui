@@ -14,13 +14,13 @@ use rndr_view::{
 };
 use serde_json::{Value as JsonValue, json};
 
-use crate::catalog::V1;
+use crate::catalog::{CATALOG_ID, RETIRED_CATALOG_ID, V2};
 
 /// Adapters a surface can project, in registration order.
 ///
 /// Re-registering a name keeps its position and replaces the adapter. That is
-/// how rndr-view v0 `Text` and `Button` replace grapheme-ui's v1 entries
-/// without leaving a second name.
+/// how rndr-view v0 `Text` and `Button` replace the earlier entries without
+/// leaving a second name. Last registration wins.
 pub(crate) struct AdapterRegistry {
     adapters: Vec<ElementAdapter>,
     index: HashMap<String, usize>,
@@ -48,7 +48,8 @@ impl AdapterRegistry {
     ///
     /// `Text` and `Button` keep grapheme-ui's projectors (so existing screens
     /// do not move) and rndr-view v0's catalog entries (`role`, `variant`,
-    /// and a leaf `Button`). Every other v0 element is the rndr_view adapter.
+    /// and a leaf `Button`). Those projectors will be removed once rndr_view's
+    /// match that look. Every other v0 element is the rndr_view adapter.
     pub(crate) fn standard() -> &'static Self {
         static REGISTRY: OnceLock<AdapterRegistry> = OnceLock::new();
         REGISTRY.get_or_init(Self::build_standard)
@@ -59,7 +60,8 @@ impl AdapterRegistry {
         // v0 first, then the built-ins. Text and Button in the built-in list
         // carry the v0 catalog entry and grapheme-ui's projector, so the
         // replacement keeps one name and the pixels of the existing widgets.
-        // A host that calls `register_all` again replaces those projectors.
+        // Last registration wins: calling `register_all` again replaces those
+        // projectors. They stay until rndr_view's projectors match this look.
         registry.register_all(rndr_view::adapters());
         for adapter in crate::project::builtin_adapters() {
             registry.register(adapter);
@@ -93,7 +95,7 @@ impl AdapterRegistry {
         self.adapters.iter()
     }
 
-    /// One catalog document for the compiler. `$catalog` stays `grapheme-ui/v1`.
+    /// One catalog document for the compiler. `$catalog` is [`CATALOG_ID`].
     pub(crate) fn catalog_json(&self) -> String {
         let elements: Vec<JsonValue> = self
             .adapters
@@ -101,7 +103,7 @@ impl AdapterRegistry {
             .map(|adapter| element_json(&adapter.catalog))
             .collect();
         json!({
-            "$catalog": "grapheme-ui/v1",
+            "$catalog": CATALOG_ID,
             "elements": elements,
         })
         .to_string()
@@ -131,13 +133,49 @@ pub(crate) fn clone_adapter(adapter: &ElementAdapter) -> ElementAdapter {
     }
 }
 
-/// Catalog entry from `catalog/v1.json`.
-pub(crate) fn v1_element(name: &str) -> CatalogElement {
-    ElementCatalog::parse(V1)
-        .unwrap_or_else(|err| panic!("catalog/v1.json is valid: {err}"))
+/// Catalog entry from `catalog/v2.json`.
+pub(crate) fn layout_element(name: &str) -> CatalogElement {
+    ElementCatalog::parse(V2)
+        .unwrap_or_else(|err| panic!("catalog/v2.json is valid: {err}"))
         .element(name)
-        .unwrap_or_else(|| panic!("catalog/v1.json is missing {name}"))
+        .unwrap_or_else(|| panic!("catalog/v2.json is missing {name}"))
         .clone()
+}
+
+/// Why a host must not keep compiling against `grapheme-ui/v1`.
+pub(crate) fn retired_catalog_diagnostic() -> String {
+    format!(
+        "catalog '{RETIRED_CATALOG_ID}' was renamed to '{CATALOG_ID}' because Button no longer accepts child elements. Use '{CATALOG_ID}'."
+    )
+}
+
+/// `true` when `json` is a catalog document that still names v1.
+pub(crate) fn catalog_id_retired(json: &str) -> bool {
+    serde_json::from_str::<JsonValue>(json)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("$catalog")
+                .and_then(JsonValue::as_str)
+                .map(str::to_string)
+        })
+        .is_some_and(|name| name == RETIRED_CATALOG_ID)
+}
+
+/// Line and column of `grapheme-ui/v1` in a `.gr` file, when the source names it.
+pub(crate) fn retired_catalog_in_source(source: &str) -> Option<(u32, u32)> {
+    let (offset, _) = source.match_indices(RETIRED_CATALOG_ID).next()?;
+    let mut line = 1u32;
+    let mut column = 1u32;
+    for ch in source[..offset].chars() {
+        if ch == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    Some((line, column))
 }
 
 /// `Text` or `Button` from rndr-view v0. These replace the v1 entries.
@@ -200,7 +238,7 @@ fn element_json(element: &CatalogElement) -> JsonValue {
 /// v0 did not rename `content`, `label`, or `enabled`. It added `Text.role`
 /// and `Button.variant`, and `Button` no longer accepts child elements.
 pub(crate) fn clarify_catalog_diagnostic(message: &str) -> String {
-    const NOTE: &str = " Text and Button are the rndr-view/v0 entries, which replaced grapheme-ui v1. No v1 prop was renamed: Text still takes `content` and an optional typography `role` (`reading`, `title`, `heading`, `label`, `emphasis`, `secondary`, `caption`, `overline`, `code`). Button still takes `label` and `enabled`, plus an optional `variant` (`primary`, `secondary`, `quiet`, `destructive`), and no longer accepts child elements.";
+    const NOTE: &str = " Text and Button are the rndr-view/v0 entries in grapheme-ui/v2. No prop was renamed: Text still takes `content` and an optional typography `role` (`reading`, `title`, `heading`, `label`, `emphasis`, `secondary`, `caption`, `overline`, `code`). Button still takes `label` and `enabled`, plus an optional `variant` (`primary`, `secondary`, `quiet`, `destructive`), and no longer accepts child elements.";
     let replaced = message.contains("'Text'") || message.contains("'Button'");
     let about_props = message.contains("has no prop '") || message.contains("cannot have children");
     if replaced && about_props {
@@ -218,7 +256,7 @@ mod tests {
     fn v0_text_and_button_replace_v1_and_keep_one_name() {
         let registry = AdapterRegistry::standard();
         let doc: JsonValue = serde_json::from_str(&registry.catalog_json()).unwrap();
-        assert_eq!(doc["$catalog"], "grapheme-ui/v1");
+        assert_eq!(doc["$catalog"], "grapheme-ui/v2");
         let elements = doc["elements"].as_array().unwrap();
         let count = |name: &str| {
             elements
@@ -282,7 +320,7 @@ mod tests {
     #[test]
     fn removed_button_child_and_unknown_prop_name_the_replacement() {
         let child = clarify_catalog_diagnostic(
-            "view 'V', element 'go': 'Button' cannot have children in catalog 'grapheme-ui/v1'",
+            "view 'V', element 'go': 'Button' cannot have children in catalog 'grapheme-ui/v2'",
         );
         assert!(
             child.contains("no longer accepts child elements"),
@@ -292,9 +330,9 @@ mod tests {
         assert!(child.contains("variant"), "{child}");
 
         let prop = clarify_catalog_diagnostic(
-            "view 'V', element 'go': 'Button' has no prop 'text'; its props are: label, variant, enabled in catalog 'grapheme-ui/v1'",
+            "view 'V', element 'go': 'Button' has no prop 'text'; its props are: label, variant, enabled in catalog 'grapheme-ui/v2'",
         );
-        assert!(prop.contains("No v1 prop was renamed"), "{prop}");
+        assert!(prop.contains("No prop was renamed"), "{prop}");
         assert!(prop.contains("`label`"), "{prop}");
     }
 }

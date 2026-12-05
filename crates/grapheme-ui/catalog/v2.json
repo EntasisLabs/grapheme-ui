@@ -1,5 +1,5 @@
 {
-  "$catalog": "grapheme-ui/v1",
+  "$catalog": "grapheme-ui/v2",
   "elements": [
     {
       "name": "Column",

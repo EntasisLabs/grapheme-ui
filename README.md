@@ -115,9 +115,11 @@ Do not combine `capture` with `desktop` for that run. `desktop` enables Parley, 
 
 ## Catalog
 
-`SurfaceBuilder` merges registered element adapters into one `grapheme-ui/v1` document and passes it to the compiler. The default set is the layout builtins (`Column`, `Row`, `Stack`, `Spacer`, `TextField`, `Divider`) plus [`rndr_view::adapters`](https://github.com/EntasisLabs/rndr/pull/184) (`Card`, `Switch`, `Slider`, and the rest of rndr-view v0).
+`SurfaceBuilder` merges registered element adapters into one `grapheme-ui/v2` document and passes it to the compiler. The default set is the layout builtins (`Column`, `Row`, `Stack`, `Spacer`, `TextField`, `Divider`) plus [`rndr_view::adapters`](https://github.com/EntasisLabs/rndr/pull/184) (`Card`, `Switch`, `Slider`, and the rest of rndr-view v0).
 
-rndr-view v0 `Text` and `Button` replace grapheme-ui's v1 entries. There is one of each name. No v1 prop was renamed: `Text` still takes `content` and an optional typography `role`; `Button` still takes `label` and `enabled`, plus an optional `variant`, and no longer accepts child elements. A removed child or an unknown prop names that replacement in the compile diagnostic.
+rndr-view v0 `Text` and `Button` replace the earlier entries. There is one of each name. No prop was renamed: `Text` still takes `content` and an optional typography `role`; `Button` still takes `label` and `enabled`, plus an optional `variant`, and no longer accepts child elements. That children change is why the catalog id is `grapheme-ui/v2` rather than `grapheme-ui/v1`. A host catalog document or a `.gr` file that still names `grapheme-ui/v1` gets a diagnostic pointing at v2. A removed child or an unknown prop names the v2 props in the compile diagnostic.
+
+grapheme-ui's `Text` and `Button` projectors stay for now, so those two keep their current look. They will be removed once rndr_view's projectors match. Until then, last registration wins: `register_all(rndr_view::adapters())` again replaces them.
 
 `examples/glass-panel.gr` is a glass `Card` (`surface: "glass"`, `elevation: 12.0`) with a `Switch` bound by `value: $on` / `on change` and a `Slider`. Widget events are routed by entity. `HostIntent::Command` tokens are a deprecated compatibility shim.
 

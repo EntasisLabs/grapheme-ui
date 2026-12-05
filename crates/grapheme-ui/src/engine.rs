@@ -76,11 +76,12 @@ impl SurfaceBuilder {
 
     /// Register every adapter in `set`, in order.
     ///
-    /// Same-name adapters are replaced. `register_all(rndr_view::adapters())`
-    /// on a fresh builder installs the v0 widgets; the default builder already
-    /// includes them, with grapheme-ui's `Text` and `Button` projectors kept
-    /// on the v0 catalog entries. Calling this again replaces those projectors
-    /// with rndr_view's.
+    /// Same-name adapters are replaced. Last registration wins.
+    /// `register_all(rndr_view::adapters())` on a fresh builder installs the
+    /// v0 widgets. The default builder already includes them, then keeps
+    /// grapheme-ui's `Text` and `Button` projectors on the v0 catalog entries
+    /// so those two keep their current look. Those projectors will be removed
+    /// once rndr_view's match that look. Calling this again replaces them.
     pub fn register_all(mut self, set: &AdapterSet) -> Self {
         self.adapters.register_all(set);
         self
@@ -131,7 +132,10 @@ impl SurfaceBuilder {
     /// prop types, events, payload params). Projection still uses the
     /// registered adapters. An invalid document fails [`Self::mount`].
     /// Omit this to compile against the catalog merged from [`Self::register`]
-    /// and [`Self::register_all`].
+    /// and [`Self::register_all`], whose `$catalog` is `grapheme-ui/v2`.
+    /// A document that still names `grapheme-ui/v1` fails [`Self::mount`]
+    /// with a diagnostic that points at v2. Button no longer accepts children,
+    /// so v1 is not a silent alias.
     pub fn element_catalog(mut self, json: impl Into<String>) -> Self {
         self.catalog = Some(json.into());
         self
@@ -149,6 +153,11 @@ impl SurfaceBuilder {
 
     pub(crate) fn engine(self) -> Result<GraphemeEngine, crate::GraphemeUiError> {
         let catalog = self.catalog_document();
+        if crate::registry::catalog_id_retired(&catalog) {
+            return Err(crate::GraphemeUiError::Usage(
+                crate::registry::retired_catalog_diagnostic(),
+            ));
+        }
         let mut builder = GraphemeEngine::builder().element_catalog(&catalog)?;
         if let Some(guard) = self.policy_guard {
             builder = builder.with_policy_guard(guard);
