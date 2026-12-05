@@ -40,15 +40,20 @@
 //!   from state S". [`DerivedEdges`] is the extension point. No syntax was added.
 //! * **Several guests.** [`GuestHandle::drive`] parks any number of guests and
 //!   drains each on Update. [`crate::GraphemeSurface::drive`] is still one
-//!   surface per world. Guest handles do not use that slot.
+//!   surface per world, in its own slot. TODO: one drive list. Guest drain
+//!   also applies budgets, the action log, and derived edges, and
+//!   `with_driven_surface` takes the plain surface out of its slot, so folding
+//!   the two lists is a trait-object change rather than a rename. Left separate.
 //! * **Theme.** Guests resolve style roles through the host `UiTheme`.
 //!   [`ThemeGrant::Set`] is refused: no current Grapheme syntax writes that
 //!   resource, and this crate will not invent a side channel.
 //! * **Eval preemption.** `eval_time` is the interpreter call's wall time,
 //!   measured on the session thread (the first mount is timed around
 //!   `StoreSession::mount` before that thread starts). The eval runs to
-//!   completion and is then discarded. A zero duration always misses. The
-//!   pinned runtime has no fuel hook, so a runaway loop is not preempted.
+//!   completion and is then discarded. A zero duration always misses.
+//!   [`fuel::arm_eval_fuel`] is the seam for grapheme's upcoming step budget.
+//!   The pin is still `6995db5`, which has no fuel hook, so that function is
+//!   a no-op and the post-eval discard remains the enforcement.
 //! * **Intern bytes.** When set, the budget is the summed length of realized
 //!   keys, roles, element names, and string props. It is not the session intern
 //!   pool, which does not expose a size. Unset skips the walk.
@@ -56,6 +61,7 @@
 //!   that were discarded. Over the limit, that snapshot is not projected.
 
 mod check;
+mod fuel;
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
@@ -135,6 +141,9 @@ pub enum CapabilityGrant {
 /// How the guest may use the host theme.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeGrant {
+    /// No theme access. A `style` block is a compile error until
+    /// [`GuestManifest::grant_theme_roles`].
+    None,
     /// Resolve `style` roles (`bg`, `text`, `accent`, …) through the host
     /// `UiTheme`. The guest never replaces that resource.
     Roles,
@@ -172,9 +181,14 @@ impl Default for Budgets {
 
 /// What a guest program is allowed to compile and run.
 ///
-/// [`GuestManifest::default`] allows the host catalog, every op the program
-/// exposes or binds, and every store field. It allows no host I/O, it does not
-/// let the guest set `UiTheme`, and it uses [`Budgets::default`].
+/// [`GuestManifest::default`] is the standalone preset: the host catalog, every
+/// op the program exposes or binds, every store field, and host theme roles.
+/// It allows no host I/O and uses [`Budgets::default`].
+///
+/// [`GuestManifest::locked`] (also [`GuestManifest::deny_all`]) is the preset
+/// for an agent-written script embedded in a third-party app. It grants no
+/// components, ops, fields, capabilities, or theme until a `grant_*` helper
+/// says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestManifest {
     /// Elements the script may name. [`AllowList::All`] is the host catalog.
@@ -201,6 +215,108 @@ impl Default for GuestManifest {
             capabilities: CapabilityGrant::None,
             budgets: Budgets::default(),
             theme: ThemeGrant::Roles,
+        }
+    }
+}
+
+impl GuestManifest {
+    /// Deny-by-default manifest for an agent-written script in a third-party app.
+    ///
+    /// No components, ops, fields, capabilities, or theme until [`Self::grant_components`],
+    /// [`Self::grant_ops`], [`Self::grant_read`], [`Self::grant_write`],
+    /// [`Self::grant_capabilities`], or [`Self::grant_theme_roles`].
+    /// [`Self::default`] is the standalone preset and is unchanged.
+    pub fn locked() -> Self {
+        Self {
+            components: AllowList::Only(Vec::new()),
+            ops: AllowList::Only(Vec::new()),
+            data: DataGrant {
+                read: AllowList::Only(Vec::new()),
+                write: AllowList::Only(Vec::new()),
+            },
+            capabilities: CapabilityGrant::None,
+            budgets: Budgets::default(),
+            theme: ThemeGrant::None,
+        }
+    }
+
+    /// Alias of [`Self::locked`].
+    pub fn deny_all() -> Self {
+        Self::locked()
+    }
+
+    /// Allow these elements or [`COMPONENT_GROUPS`] names.
+    ///
+    /// A list that is already [`AllowList::All`] stays all.
+    pub fn grant_components(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        extend_allow(&mut self.components, names);
+        self
+    }
+
+    /// Allow these mutations, tasks, and queries.
+    pub fn grant_ops(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        extend_allow(&mut self.ops, names);
+        self
+    }
+
+    /// Allow reads of these `Store.field` paths.
+    pub fn grant_read(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        extend_allow(&mut self.data.read, fields);
+        self
+    }
+
+    /// Allow writes of these `Store.field` paths. A write grant also allows the read.
+    pub fn grant_write(mut self, fields: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        extend_allow(&mut self.data.write, fields);
+        self
+    }
+
+    /// Allow these host I/O module ids (`http`, `tcp`, …).
+    pub fn grant_capabilities(
+        mut self,
+        modules: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let names: Vec<String> = modules.into_iter().map(Into::into).collect();
+        match &mut self.capabilities {
+            CapabilityGrant::None => {
+                self.capabilities = CapabilityGrant::Only(names);
+            }
+            CapabilityGrant::Only(have) => {
+                for name in names {
+                    if !have.iter().any(|existing| existing == &name) {
+                        have.push(name);
+                    }
+                }
+            }
+        }
+        self
+    }
+
+    /// Let the guest resolve style roles through the host `UiTheme`.
+    ///
+    /// This does not grant replacing `UiTheme`. [`ThemeGrant::Set`] stays refused.
+    pub fn grant_theme_roles(mut self) -> Self {
+        if self.theme == ThemeGrant::None {
+            self.theme = ThemeGrant::Roles;
+        }
+        self
+    }
+
+    /// Replace the eval budgets.
+    pub fn with_budgets(mut self, budgets: Budgets) -> Self {
+        self.budgets = budgets;
+        self
+    }
+}
+
+fn extend_allow(list: &mut AllowList<String>, names: impl IntoIterator<Item = impl Into<String>>) {
+    let AllowList::Only(items) = list else {
+        return;
+    };
+    for name in names {
+        let name = name.into();
+        if !items.iter().any(|existing| existing == &name) {
+            items.push(name);
         }
     }
 }
@@ -334,12 +450,15 @@ pub struct ActionRecord {
 /// Result of [`GuestHandle::reload`].
 ///
 /// `applied` means the new snapshot was projected. A compile or manifest
-/// failure does not load the program. A budget miss after a compile that
-/// succeeded loads the program and keeps the previous tree (`applied` is false).
+/// failure does not load the program. A budget miss on the new program's first
+/// eval rolls the session back to the previous program and tree
+/// (`applied` is false, `rolled_back` is true).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReloadReport {
     /// The new tree is what the world is showing.
     pub applied: bool,
+    /// The new program was loaded and then restored, because its first eval missed a budget.
+    pub rolled_back: bool,
     /// Empty when the reload projected. Otherwise the value to forward.
     pub diagnostics: Vec<GuestDiagnostic>,
 }
@@ -390,6 +509,9 @@ pub struct GuestHandle {
     last_notes: Vec<GuestDiagnostic>,
     file: Option<String>,
     allowed: Vec<String>,
+    /// Last program whose eval was accepted, or the program from mount when
+    /// the first eval missed and there was nothing to restore.
+    program: grapheme_artifact::ArtifactEnvelope,
 }
 
 impl std::fmt::Debug for GuestHandle {
@@ -549,6 +671,7 @@ fn mount_with(
             diagnostics: static_diags,
         });
     }
+    let program = artifact.clone();
     let stores = artifact
         .payload
         .mir
@@ -597,6 +720,7 @@ fn mount_with(
         .snapshot_gate(Arc::new(move |snapshot, eval_time| {
             budget_gate(&gate, snapshot, eval_time)
         }));
+    fuel::arm_eval_fuel(manifest.budgets.eval_time);
     let mut surface = builder
         .mount(world, parent, source, glyph)
         .map_err(|err| GuestError {
@@ -617,6 +741,7 @@ fn mount_with(
         last_notes: Vec::new(),
         file: file_owned,
         allowed,
+        program,
     };
     handle.absorb_ok();
     Ok(handle)
@@ -707,6 +832,7 @@ impl GuestHandle {
     /// previous tree stays.
     pub fn sync(&mut self, world: &mut rndr_core::World) -> Result<(), GuestError> {
         self.begin();
+        self.arm_fuel();
         if let Err(err) = self.surface.ensure_session() {
             return Err(self.absorb(err));
         }
@@ -750,6 +876,7 @@ impl GuestHandle {
             return Err(GuestError::one(diagnostic));
         }
         self.begin();
+        self.arm_fuel();
         let mut state = state;
         let result = self.surface.invoke_action(world, id);
         match result {
@@ -786,6 +913,7 @@ impl GuestHandle {
         world: &mut rndr_core::World,
     ) -> Result<Vec<StoreCommit>, GuestError> {
         self.begin();
+        self.arm_fuel();
         let store = self.store_name();
         let mut state = self.store_json(&store);
         if let Some(state) = &state {
@@ -860,10 +988,7 @@ impl GuestHandle {
                 Some((line, column)),
             );
             self.show(world, &diagnostic);
-            return ReloadReport {
-                applied: false,
-                diagnostics: vec![diagnostic],
-            };
+            return kept(vec![diagnostic]);
         }
         let catalog = self.surface.catalog().to_string();
         let engine = match GraphemeEngine::builder().element_catalog(&catalog) {
@@ -871,10 +996,7 @@ impl GuestHandle {
             Err(err) => {
                 let diagnostics = check::from_sdk(&err, file_ref, &self.allowed);
                 self.show_all(world, &diagnostics);
-                return ReloadReport {
-                    applied: false,
-                    diagnostics,
-                };
+                return kept(diagnostics);
             }
         };
         let artifact = match engine.compile_artifact(source) {
@@ -882,36 +1004,94 @@ impl GuestHandle {
             Err(err) => {
                 let diagnostics = check::from_sdk(&err, file_ref, &self.allowed);
                 self.show_all(world, &diagnostics);
-                return ReloadReport {
-                    applied: false,
-                    diagnostics,
-                };
+                return kept(diagnostics);
             }
         };
         let static_diags =
             check::check_program(source, file_ref, &artifact, &self.manifest, &self.allowed);
         if !static_diags.is_empty() {
             self.show_all(world, &static_diags);
-            return ReloadReport {
-                applied: false,
-                diagnostics: static_diags,
-            };
+            return kept(static_diags);
         }
-        match self.surface.reload_artifact(world, artifact) {
+        self.arm_fuel();
+        match self.surface.reload_artifact(world, artifact.clone()) {
             Ok(()) => {
                 let notes = self.take_notes();
-                let applied = !notes.iter().any(|note| note.code == GuestCode::Budget);
+                if notes.iter().any(|note| note.code == GuestCode::Budget) {
+                    return self.rollback_reload(world, notes, file_ref);
+                }
+                self.program = artifact;
                 self.last_notes = notes.clone();
                 ReloadReport {
-                    applied,
+                    applied: true,
+                    rolled_back: false,
                     diagnostics: notes,
                 }
             }
             Err(err) => {
                 let error = self.absorb(err);
+                kept(error.diagnostics)
+            }
+        }
+    }
+
+    /// Put the previous program back after the new one's first eval missed a budget.
+    fn rollback_reload(
+        &mut self,
+        world: &mut rndr_core::World,
+        mut notes: Vec<GuestDiagnostic>,
+        file: Option<&str>,
+    ) -> ReloadReport {
+        let previous = self.program.clone();
+        self.arm_fuel();
+        match self.surface.reload_artifact(world, previous) {
+            Ok(()) => {
+                notes.extend(self.take_notes());
+                let why = notes
+                    .iter()
+                    .filter(|note| note.code == GuestCode::Budget)
+                    .map(|note| note.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                notes.push(check::diag(
+                    GuestCode::Budget,
+                    GuestSeverity::Nudge,
+                    format!(
+                        "reload rolled back: {why}. the previous program and its tree are restored"
+                    ),
+                    Some(
+                        "the new program's first eval missed a budget, so the session was put back"
+                            .into(),
+                    ),
+                    file,
+                    None,
+                ));
+                self.last_notes = notes.clone();
                 ReloadReport {
                     applied: false,
-                    diagnostics: error.diagnostics,
+                    rolled_back: true,
+                    diagnostics: notes,
+                }
+            }
+            Err(err) => {
+                let error = self.absorb(err);
+                notes.extend(error.diagnostics);
+                notes.push(check::diag(
+                    GuestCode::Usage,
+                    GuestSeverity::Nudge,
+                    "reload could not restore the previous program after a budget miss",
+                    Some(
+                        "the new program's first eval missed a budget and rolling it back failed"
+                            .into(),
+                    ),
+                    file,
+                    None,
+                ));
+                self.last_notes = notes.clone();
+                ReloadReport {
+                    applied: false,
+                    rolled_back: false,
+                    diagnostics: notes,
                 }
             }
         }
@@ -931,10 +1111,7 @@ impl GuestHandle {
                     None,
                 );
                 self.last_notes = vec![diagnostic.clone()];
-                ReloadReport {
-                    applied: false,
-                    diagnostics: vec![diagnostic],
-                }
+                kept(vec![diagnostic])
             }
         }
     }
@@ -1009,6 +1186,10 @@ impl GuestHandle {
 
     fn begin(&self) {
         lock(&self.live.notes).clear();
+    }
+
+    fn arm_fuel(&self) {
+        fuel::arm_eval_fuel(lock(&self.live.budgets).eval_time);
     }
 
     fn take_notes(&mut self) -> Vec<GuestDiagnostic> {
@@ -1118,6 +1299,14 @@ fn restore_guests(world: &mut rndr_core::World, guests: Vec<GuestHandle>) {
     match world.local_mut::<ParkedGuests>() {
         Some(slot) => slot.0 = guests,
         None => world.insert_local(ParkedGuests(guests)),
+    }
+}
+
+fn kept(diagnostics: Vec<GuestDiagnostic>) -> ReloadReport {
+    ReloadReport {
+        applied: false,
+        rolled_back: false,
+        diagnostics,
     }
 }
 

@@ -97,7 +97,7 @@ cargo test -p embed
 
 ## Guest programs
 
-`guest::mount_guest` interprets an untrusted `.gr` program under a parent the rndr app owns. The host passes a `GuestManifest`: which elements (or a named group such as `controls`), which ops, which store fields, and which host I/O modules. The program is checked against that manifest before anything is shown. A disallowed component, op, or field is a compile error with a `help:` line. A capability the manifest did not grant refuses that invoke and leaves the last good tree up. An `eval_time` or `max_nodes` miss does the same with a nudge, and the first miss shows only an error overlay.
+`guest::mount_guest` interprets an untrusted `.gr` program under a parent the rndr app owns. The host passes a `GuestManifest`: which elements (or a named group such as `controls`), which ops, which store fields, and which host I/O modules. `GuestManifest::default` is the standalone preset. `GuestManifest::locked` grants nothing until `grant_components`, `grant_ops`, `grant_read`, `grant_write`, `grant_capabilities`, or `grant_theme_roles`; use that for an agent-written script embedded in a third-party app. The program is checked against that manifest before anything is shown. A disallowed component, op, or field is a compile error with a `help:` line. A capability the manifest did not grant refuses that invoke and leaves the last good tree up. An `eval_time` or `max_nodes` miss does the same with a nudge, and the first miss shows only an error overlay.
 
 ```sh
 cargo run -p guest-panel

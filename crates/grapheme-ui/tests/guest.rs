@@ -432,6 +432,7 @@ fn a_failing_hot_reload_keeps_the_last_good_tree() {
 
     let broken = guest.reload(app.world_mut(), "this is not grapheme", None);
     assert!(!broken.applied);
+    assert!(!broken.rolled_back);
     assert!(!broken.diagnostics.is_empty());
     assert!(!broken.diagnostics[0].message.is_empty());
     assert_eq!(content(&guest), "1");
@@ -439,6 +440,7 @@ fn a_failing_hot_reload_keeps_the_last_good_tree() {
 
     let denied = guest.reload(app.world_mut(), TWO_OPS, None);
     assert!(!denied.applied, "Dec is not in the op grant");
+    assert!(!denied.rolled_back);
     assert!(
         denied
             .diagnostics
@@ -567,6 +569,127 @@ fn a_lifecycle_miss_and_a_derived_edge_are_wrong_state_nudges() {
         .unwrap_err();
     assert_eq!(denied.diagnostics[0].code, GuestCode::WrongState);
     assert_eq!(content(&guest), "0");
+}
+
+const WIDE: &str = r#"
+state S {
+  n: Int = 0
+  items: [String] = ["a", "b", "c", "d", "e", "f", "g", "h"]
+}
+mutation Inc on S { apply { n: $n + 1 } }
+view V on S {
+  Column {
+    Text("{$n}")
+    for $item in $items key $item { Text($item) }
+  }
+}
+glyph App on S { expose Inc V }
+"#;
+
+const STYLED: &str = r#"
+state S { n: Int = 0 }
+mutation Inc on S { apply { n: $n + 1 } }
+view V on S {
+  Text("{$n}") { style { color: text } }
+}
+glyph App on S { expose Inc V }
+"#;
+
+#[test]
+fn a_budget_miss_on_reload_restores_the_previous_program() {
+    let (mut app, parent) = host();
+    let mut guest = mount_guest(
+        app.world_mut(),
+        parent,
+        COUNTER,
+        &budgets(6, Duration::from_secs(1)),
+        None,
+    )
+    .unwrap();
+    let id = expose_id(&guest, "Inc");
+    guest.invoke_action(app.world_mut(), &id).unwrap();
+    assert_eq!(content(&guest), "1");
+
+    let report = guest.reload(app.world_mut(), WIDE, None);
+    assert!(!report.applied);
+    assert!(report.rolled_back, "{report:?}");
+    let shown = report
+        .diagnostics
+        .iter()
+        .map(|diag| diag.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(shown.contains("rolled back"), "{shown}");
+    assert!(shown.contains("max_nodes"), "{shown}");
+    assert_eq!(content(&guest), "1");
+    assert!(
+        program_nodes(&guest, app.world()).len() < 6,
+        "the wide tree was not kept: {:?}",
+        program_nodes(&guest, app.world())
+    );
+    let id = expose_id(&guest, "Inc");
+    guest.invoke_action(app.world_mut(), &id).unwrap();
+    assert_eq!(content(&guest), "2");
+}
+
+#[test]
+fn default_mounts_a_standalone_script_and_locked_grants_nothing_until_asked() {
+    let (mut app, parent) = host();
+    let guest = mount_guest(
+        app.world_mut(),
+        parent,
+        COUNTER,
+        &GuestManifest::default(),
+        None,
+    )
+    .expect("default allows the host catalog and the program's ops");
+    assert_eq!(guest.glyph(), "App");
+    assert_eq!(GuestManifest::deny_all(), GuestManifest::locked());
+
+    let err = mount_guest(
+        app.world_mut(),
+        parent,
+        COUNTER,
+        &GuestManifest::locked(),
+        None,
+    )
+    .unwrap_err();
+    let shown = err.to_string();
+    assert!(
+        err.diagnostics
+            .iter()
+            .any(|diag| diag.code == GuestCode::Component || diag.code == GuestCode::Op),
+        "{err:?}"
+    );
+    assert!(shown.contains("help:"), "{shown}");
+
+    let opened = GuestManifest::locked()
+        .grant_components(["text"])
+        .grant_ops(["Inc"])
+        .grant_read(["S.n"])
+        .grant_write(["S.n"]);
+    let guest = mount_guest(app.world_mut(), parent, COUNTER, &opened, None).unwrap();
+    assert_eq!(content(&guest), "0");
+
+    let styled = mount_guest(app.world_mut(), parent, STYLED, &opened, None).unwrap_err();
+    assert!(
+        styled
+            .diagnostics
+            .iter()
+            .any(|diag| diag.code == GuestCode::Theme),
+        "{styled:?}"
+    );
+    assert!(styled.to_string().contains("help:"), "{styled}");
+
+    let with_theme = opened.grant_theme_roles();
+    mount_guest(app.world_mut(), parent, STYLED, &with_theme, None)
+        .expect("theme roles are granted");
+
+    let http = GuestManifest::locked().grant_capabilities(["http"]);
+    assert!(matches!(
+        http.capabilities,
+        grapheme_ui::guest::CapabilityGrant::Only(ref names) if names == &["http".to_string()]
+    ));
 }
 
 struct DenyInc;

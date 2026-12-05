@@ -128,6 +128,7 @@ pub(super) fn check_program(
     let mut out = Vec::new();
     out.extend(check_ops(source, file, mir, manifest));
     out.extend(check_fields(source, file, mir, &manifest.data));
+    out.extend(check_theme(source, file, mir, manifest.theme));
     if let Some(found) = check_static_nodes(source, file, mir, manifest.budgets.max_nodes) {
         out.push(found);
     }
@@ -142,6 +143,8 @@ pub(super) fn assess_budget(
     had_tree: bool,
     file: Option<&str>,
 ) -> Vec<GuestDiagnostic> {
+    // Post-eval backstop. Preemption, when grapheme grows a fuel hook, is
+    // `fuel::arm_eval_fuel` before the interpreter call. See `guest/fuel.rs`.
     let mut out = Vec::new();
     if over_time(eval_time, budgets.eval_time) {
         out.push(budget_diag(
@@ -332,6 +335,39 @@ fn check_fields(
         }
     }
     out
+}
+
+fn check_theme(
+    source: &str,
+    file: Option<&str>,
+    mir: &MirProgram,
+    theme: super::ThemeGrant,
+) -> Vec<GuestDiagnostic> {
+    if theme != super::ThemeGrant::None {
+        return Vec::new();
+    }
+    let uses_style = mir.views.iter().any(|view| node_uses_style(&view.root));
+    if !uses_style {
+        return Vec::new();
+    }
+    vec![diag(
+        GuestCode::Theme,
+        GuestSeverity::Nudge,
+        "style is not granted",
+        Some(
+            "GuestManifest::grant_theme_roles allows host theme roles. Replacing UiTheme stays refused."
+                .into(),
+        ),
+        file,
+        locate_word(source, "style"),
+    )]
+}
+
+fn node_uses_style(node: &MirViewNode) -> bool {
+    if node.props.contains_key("style") {
+        return true;
+    }
+    node.children.iter().any(node_uses_style) || node.else_children.iter().any(node_uses_style)
 }
 
 struct FieldReport<'a> {

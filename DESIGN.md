@@ -54,10 +54,12 @@ An rndr app that wants an agent-authored glyph calls `guest::mount_guest`. The h
 
 The manifest intersects the host catalog (`SurfaceBuilder` adapters, default `grapheme-ui/v2`) with the granted components, then compiles. Ops, fields, and a literal node count are checked on the MIR the compiler already emits. Failures are compile errors with `help:`. At runtime, only a missing capability (`http`, `tcp`, …) or a write outside the write grant refuses the invoke. Budget misses (`eval_time`, `max_nodes`, optional intern bytes and revisions per second) discard that snapshot and keep the last good tree. They do not escalate. A zero `eval_time` always misses. The first miss, with no prior tree, shows only the error overlay.
 
-`GuestHandle::drive` can park several guests. `GraphemeSurface::drive` stays one surface per world, and guests do not use that slot.
+`GuestHandle::drive` can park several guests. `GraphemeSurface::drive` stays one surface per world, in its own slot. TODO: one drive list. Guest drain also records the action log and applies budgets, and `with_driven_surface` takes the plain surface out of its slot, so the fold is a trait object rather than a shared vec. Left separate.
 
-Guests consume the host `UiTheme` through style roles. `ThemeGrant::Set` is refused. No current Grapheme syntax writes `UiTheme`.
+`GuestManifest::default` is the standalone preset (host catalog, all ops, all fields, theme roles, no host I/O). `GuestManifest::locked` / `deny_all` is the preset for an agent-written script in a third-party app: nothing is granted until a `grant_*` helper allows it, including theme roles. `ThemeGrant::Set` stays refused. No current Grapheme syntax writes `UiTheme`.
+
+A reload whose first eval misses a budget rolls the session back to the previous program and tree. `ReloadReport::rolled_back` says so, and the diagnostic names the budget.
 
 Derived edges (an op legal only from a proven lifecycle state) are not in the language. The runtime already rejects a transition that is not in the field's state machine, and that failure is `GuestCode::WrongState`. `DerivedEdges` is the host extension point. No syntax was added.
 
-`eval_time` is measured around the interpreter call on the session thread and applied after the eval returns, so a tree is never truncated mid-eval. The pinned runtime has no fuel hook, so a runaway loop is not preempted. Intern bytes, when set, sum realized keys and string props; the session intern pool does not expose its size. Both optional budgets are skipped when unset, and none of these checks run on `GraphemeSurface`'s own sync and click path.
+`eval_time` is measured around the interpreter call on the session thread and applied after the eval returns, so a tree is never truncated mid-eval. `guest::fuel::arm_eval_fuel` is the seam for grapheme's upcoming step budget. The pin stays `6995db5`, which has no fuel hook, so that function is a no-op. Intern bytes, when set, sum realized keys and string props; the session intern pool does not expose its size. Both optional budgets are skipped when unset, and none of these checks run on `GraphemeSurface`'s own sync and click path.
