@@ -81,8 +81,17 @@ pub fn load_str(
     path: Option<&Path>,
     glyph: Option<&str>,
 ) -> Result<LoadedProgram, LoadError> {
+    if let Some((line, column)) = crate::registry::retired_catalog_in_source(source) {
+        return Err(LoadError::one(Diagnostic {
+            message: crate::registry::retired_catalog_diagnostic(),
+            file: path.map(|path| path.display().to_string()),
+            line: Some(line),
+            column: Some(column),
+        }));
+    }
+    let catalog = crate::registry::AdapterRegistry::standard().catalog_json();
     let engine = GraphemeEngine::builder()
-        .element_catalog(crate::catalog::V1)
+        .element_catalog(&catalog)
         .map_err(|err| LoadError::one(from_sdk(&err, path)))?
         .build();
     let mut session = engine
@@ -125,7 +134,7 @@ impl LoadError {
 fn from_sdk(err: &GraphemeSdkError, path: Option<&Path>) -> Diagnostic {
     let span = err.diagnostics().into_iter().find_map(|diag| diag.span);
     Diagnostic {
-        message: err.to_string(),
+        message: crate::registry::clarify_catalog_diagnostic(&err.to_string()),
         file: path.map(|path| path.display().to_string()),
         line: span.as_ref().map(|span| span.line),
         column: span.map(|span| span.column),

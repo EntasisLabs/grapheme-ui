@@ -30,8 +30,8 @@ Not in scope: per-frame Grapheme scripting of rndr (RFC-0007 non-goal).
 ## Action routing
 
 1. View IR action ids (node key + event + binding epoch) come from Grapheme’s session.
-2. Each `Button` gets `HostIntent::Command(token)` for the current id.
-3. Host drains `take_action_intents`, maps tokens back to action ids, calls `invoke_action`.
+2. Each interactive widget is routed by entity through an `EventRoute` (`SwitchChanged`, `SelectionChange`, `SliderChange`, `ActionIntent`, `TextChanged`). The payload is the `invoke_action` payload.
+3. `HostIntent::Command` tokens are still written on buttons. That map is a deprecated compatibility shim: a click the entity route already claimed is not invoked again, and a token no route claimed is still resolved.
 4. Stale epochs fail the same way headless sessions do (`stale_action`).
 
 Native click and headless invoke therefore share one codepath.
@@ -42,8 +42,8 @@ A click that arrives while a task is running is queued and runs after that task,
 
 ## Catalog ownership
 
-RFC-0007: the primitive catalog is owned by GraphemeUI. `crates/grapheme-ui/catalog/v1.json` (bundled into the crate) is that document (`$catalog` is `grapheme-ui/v1`). Every compile in `load` and `engine` passes it to `GraphemeEngine::builder().element_catalog`. The compiler checks element names, props, prop types, events and payload params. It does not render.
+RFC-0007: the primitive catalog is owned by GraphemeUI. `crates/grapheme-ui/catalog/v2.json` is the layout document. The merged catalog passed to `GraphemeEngine::builder().element_catalog` is named `grapheme-ui/v2`. `grapheme-ui/v1` is retired because `Button` no longer accepts child elements; a host document or a `.gr` file that still names it gets a diagnostic pointing at v2. The compiler checks element names, props, prop types, events and payload params. It does not render.
 
-`project` dispatches `$prim` through a table keyed by the catalog element name (`Column`, `Row`, `Text`, `Button`, `TextField`, `Spacer`, `Stack`). `Divider` is in that table and not in `v1.json`: a test adds it to a catalog document, and it compiles, projects and shows up in `access_tree` with no change to the Grapheme crates. The catalog hook ships in grapheme 0.10.0.
+`project` dispatches `$prim` through the element adapter registry (`SurfaceBuilder::register` / `register_all`). The eight built-ins and rndr_view v0 share that table. Last registration wins. Catalogs from the registered adapters are merged and passed to `element_catalog`. rndr-view v0 `Text` and `Button` replace the earlier entries; one name each. grapheme-ui's projectors for those two stay until rndr_view's match their look. The hot path borrows `EvalNode` as `ViewNode` / `PropSlot` and does not build JSON. `Divider` is a built-in adapter. A host can still pass `element_catalog` to replace the merged document. The catalog hook ships in grapheme 0.10.0.
 
 `style { }` is language data (RFC-0007 C.5), not a catalog prop. grapheme type-checks it and this crate maps the View IR onto rndr `Layout` (`Align`, `Padding`, `MaxSize`), `TextStyle`, and rndr_ui theme tokens. `Spacer` and `Stack` are catalog elements here; the compiler does not special-case them.

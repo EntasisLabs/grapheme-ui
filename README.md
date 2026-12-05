@@ -17,7 +17,7 @@ host application
 - **Grapheme** never depends on this crate or on rndr.
 - **rndr** never depends on Grapheme or this crate. rndr apps depend on grapheme-ui; rndr itself does not.
 - **Host apps** that want Grapheme UI add `grapheme-ui` to their `Cargo.toml` (opt-in at the app, not inside rndr).
-- This crate depends on **grapheme** (`grapheme-sdk`, `grapheme-runtime`) at git commit `6995db5` ([grapheme#59](https://github.com/EntasisLabs/grapheme/pull/59) merged to main: typed store values, on the typed view tree from [grapheme#57](https://github.com/EntasisLabs/grapheme/pull/57) and `set_export_ir` from [grapheme#58](https://github.com/EntasisLabs/grapheme/pull/58)) and **rndr 0.8.0** (`rndr_core`, `rndr_ui`). When grapheme publishes the API, replace the git dependency with the release. `crates/grapheme-ui/catalog/v1.json` is the element catalog passed on every compile. Default tests stay headless: no window and no GPU.
+- This crate depends on **grapheme** (`grapheme-sdk`, `grapheme-runtime`) at git commit `6995db5` ([grapheme#59](https://github.com/EntasisLabs/grapheme/pull/59) merged to main: typed store values, on the typed view tree from [grapheme#57](https://github.com/EntasisLabs/grapheme/pull/57) and `set_export_ir` from [grapheme#58](https://github.com/EntasisLabs/grapheme/pull/58)) and **rndr** at git commit `b163933` ([rndr#184](https://github.com/EntasisLabs/rndr/pull/184), `rndr_view`). Every rndr crate is pinned to that rev, including `rndr_view` (`publish = false`). When `rndr_view` is on crates.io, switch those git dependencies back. `SurfaceBuilder::register` / `register_all` merge adapter catalogs into the document passed on every compile. Default tests stay headless: no window and no GPU.
 
 A later convenience re-export on the rndr facade (`features = ["grapheme"]`) is model **B** and is deliberately deferred.
 
@@ -113,9 +113,19 @@ UPDATE_GOLDENS=1 WGPU_BACKEND=vulkan cargo test -p grapheme-ui --features captur
 
 Do not combine `capture` with `desktop` for that run. `desktop` enables Parley, and the goldens are the builtin text engine.
 
-## Catalog (v1)
+## Catalog
 
-Projects View IR primitives `Column`, `Row`, `Text`, `Button`, and `TextField` onto rndr layouts, labels, `rndr_ui::controls::Button`, and `rndr_core::TextField`. A `TextField` `change` is drained with payload `{ "value": "…" }`. Unknown primitives are rejected. The compiler’s built-in catalog stays the source of signatures until GraphemeUI publishes them as loadable modules.
+`SurfaceBuilder` merges registered element adapters into one `grapheme-ui/v2` document and passes it to the compiler. The default set is the layout builtins (`Column`, `Row`, `Stack`, `Spacer`, `TextField`, `Divider`) plus [`rndr_view::adapters`](https://github.com/EntasisLabs/rndr/pull/184) (`Card`, `Switch`, `Slider`, and the rest of rndr-view v0).
+
+rndr-view v0 `Text` and `Button` replace the earlier entries. There is one of each name. No prop was renamed: `Text` still takes `content` and an optional typography `role`; `Button` still takes `label` and `enabled`, plus an optional `variant`, and no longer accepts child elements. That children change is why the catalog id is `grapheme-ui/v2` rather than `grapheme-ui/v1`. A host catalog document or a `.gr` file that still names `grapheme-ui/v1` gets a diagnostic pointing at v2. A removed child or an unknown prop names the v2 props in the compile diagnostic.
+
+grapheme-ui's `Text` and `Button` projectors stay for now, so those two keep their current look. They will be removed once rndr_view's projectors match. Until then, last registration wins: `register_all(rndr_view::adapters())` again replaces them.
+
+`examples/glass-panel.gr` is a glass `Card` (`surface: "glass"`, `elevation: 12.0`) with a `Switch` bound by `value: $on` / `on change` and a `Slider`. Widget events are routed by entity. `HostIntent::Command` tokens are a deprecated compatibility shim.
+
+```sh
+cargo run -p grapheme-ui-cli --features desktop -- run examples/glass-panel.gr
+```
 
 ## Status
 

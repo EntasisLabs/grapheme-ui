@@ -7,7 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Element adapter registry.** `SurfaceBuilder::register` and `register_all` install `ElementAdapter`s. The default set is the eight built-ins plus `rndr_view::adapters()`. Their catalogs are merged into the document passed to `element_catalog`, so `Card`, `Switch`, and `Slider` compile and project. The hot path borrows `EvalNode` as `ViewNode` / `PropSlot`. Typed rndr events (`SwitchChanged`, `SelectionChange`, `SliderChange`, button `ActionIntent`, `TextChanged`) become `invoke_action` payloads keyed by entity. `examples/glass-panel.gr` is a glass card with a bound switch and slider.
+- **rndr git pin `b163933`.** `rndr`, `rndr_core`, `rndr_ui`, `rndr_render`, and `rndr_view` share that rev ([rndr#184](https://github.com/EntasisLabs/rndr/pull/184)). `rndr_view` is not published yet. Switch back to crates.io once it is. The keyboard focus ring on lavapipe is a harder blue than rndr 0.8, so `counter-after-typing.png` was recaptured. The other PNG goldens still match within 40.
+
 ### Changed
+
+- **Text and Button catalog entries are rndr-view v0.** One name each. `Text` gains an optional typography `role`. `Button` gains an optional `variant` and no longer accepts child elements. `content`, `label`, and `enabled` were not renamed. A removed child or an unknown prop on those elements says so. grapheme-ui's projectors still draw `Text` and `Button` so existing screens keep their look when `role` and `variant` are absent. Those projectors will be removed once rndr_view's match that look. Last registration wins until then.
+- **Catalog id is `grapheme-ui/v2`.** Button no longer accepting children is a breaking change, so the merged document is not `grapheme-ui/v1`. A host catalog or a `.gr` file that still names `grapheme-ui/v1` fails with a diagnostic that points at `grapheme-ui/v2`. The layout file is `catalog/v2.json`. IR goldens do not record the catalog id.
+- **`HostIntent::Command` is a compatibility shim.** Button clicks route by entity. `GraphemeSurface::set_command` is deprecated. A token no route claimed is still resolved.
 
 - **Typed view tree.** Projection reads `snapshot.tree` and `StyleSlots` instead of `pointer("/props/...")` on the JSON export. The mounted session calls `set_export_ir(false)`, so snapshot and click no longer build that JSON. `GraphemeSurface::ir_root` takes `&mut self` and exports the tree the first time a host asks. grapheme is pinned to git commit `6995db5` ([grapheme#59](https://github.com/EntasisLabs/grapheme/pull/59) merged to main, which includes [grapheme#58](https://github.com/EntasisLabs/grapheme/pull/58) `set_export_ir` and the typed-tree merge [grapheme#57](https://github.com/EntasisLabs/grapheme/pull/57)). After a release publishes the typed tree, `set_export_ir`, and typed store values, switch the workspace dependency back to crates.io.
 - **Typed store values.** The pin moves to that same commit so view eval and ordinary mutations read grapheme's typed store instead of JSON maps. Snapshot JSON, action payloads, and the View IR are unchanged. A pure `apply` no longer calls the host; `host_factory` is still invoked for capabilities such as `core.value`.
