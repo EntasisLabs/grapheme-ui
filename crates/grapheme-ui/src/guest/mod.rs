@@ -26,11 +26,21 @@
 //! last good tree up, and returns [`GuestSeverity::Refuse`]. `core` helpers and
 //! store `apply` are not capabilities. The default capability grant is empty.
 //!
-//! Budgets are checked after each eval, on the guest path only. A miss is a
-//! nudge ([`GuestSeverity::Nudge`]): that snapshot is not projected, the last
-//! good tree stays, and the diagnostic names the budget, the observed value,
-//! and the limit. The first eval has no tree yet, so the mount shows only the
-//! error overlay. Later misses do not escalate.
+//! Budgets are checked on the guest path only. [`fuel`] installs `eval_time` as
+//! the interpreter deadline and a step cap ([`Budgets::max_steps`], or
+//! [`DEFAULT_MAX_STEPS`] when that is unset) on the session before each
+//! eval. A loop, call, or recursive entry that would pass the cap stops the
+//! eval with [`GuestCode::Budget`]. The source line and column come from the
+//! fuel span. That eval is discarded, the last good tree stays, and the miss
+//! is a nudge ([`GuestSeverity::Nudge`]). On wasm the deadline is not enforced;
+//! the step cap still is. A normal surface does not set fuel.
+//!
+//! Node count, intern bytes, and revisions are still checked after the eval
+//! returns, and so is a zero `eval_time` on a view that charged no step. A miss
+//! is the same nudge: that snapshot is not projected and the last good tree
+//! stays. The first eval has no tree yet, so the mount shows only the error
+//! overlay. Later misses do not escalate. A reload whose first eval misses a
+//! budget, including fuel, restores the previous program and tree.
 //!
 //! # Open questions
 //!
@@ -47,13 +57,6 @@
 //! * **Theme.** Guests resolve style roles through the host `UiTheme`.
 //!   [`ThemeGrant::Set`] is refused: no current Grapheme syntax writes that
 //!   resource, and this crate will not invent a side channel.
-//! * **Eval preemption.** `eval_time` is the interpreter call's wall time,
-//!   measured on the session thread (the first mount is timed around
-//!   `StoreSession::mount` before that thread starts). The eval runs to
-//!   completion and is then discarded. A zero duration always misses.
-//!   [`fuel::arm_eval_fuel`] is the seam for grapheme's upcoming step budget.
-//!   The pin is still `6995db5`, which has no fuel hook, so that function is
-//!   a no-op and the post-eval discard remains the enforcement.
 //! * **Intern bytes.** When set, the budget is the summed length of realized
 //!   keys, roles, element names, and string props. It is not the session intern
 //!   pool, which does not expose a size. Unset skips the walk.
@@ -62,6 +65,8 @@
 
 mod check;
 mod fuel;
+
+pub use fuel::DEFAULT_MAX_STEPS;
 
 use std::collections::{HashSet, VecDeque};
 use std::fs;
@@ -152,20 +157,34 @@ pub enum ThemeGrant {
     Set,
 }
 
-/// Limits checked after each guest eval. A miss nudges and does not hard-refuse.
+/// Limits for one guest eval. A miss nudges and does not hard-refuse.
 ///
-/// The default is one second, 10_000 realized nodes, and no intern or revision
-/// cap. Those two optional caps cost nothing while they are unset.
+/// `eval_time` is the interpreter deadline. `max_steps` is the step cap (a
+/// loop iteration, a call, or a recursive entry). `None` uses
+/// [`DEFAULT_MAX_STEPS`], not an unlimited eval, so a runaway loop still
+/// stops on wasm where the deadline is not enforced. The default is one second,
+/// that step cap, 10_000 realized nodes, and no intern or revision cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budgets {
-    /// Wall time of one interpreter eval. [`Duration::ZERO`] always misses.
+    /// Wall-clock deadline of one interpreter eval.
+    ///
+    /// Mapped to the session fuel timeout. [`Duration::ZERO`] stops at the
+    /// first charged boundary, and a view that charges nothing still misses
+    /// the post-eval check.
     pub eval_time: Duration,
-    /// Realized [`grapheme_runtime::EvalTree`] node count.
+    /// Realized [`grapheme_runtime::EvalTree`] node count, checked after the eval.
     pub max_nodes: usize,
     /// Optional estimate of realized string bytes. See the module docs.
     pub intern_bytes: Option<usize>,
     /// Optional cap on guest evals in the last second, including discarded ones.
     pub revisions_per_second: Option<u32>,
+    /// Charged loop, call, and recursion boundaries allowed in one eval.
+    ///
+    /// `None` installs [`DEFAULT_MAX_STEPS`]. `Some(0)` stops at the
+    /// first charged boundary. The runtime's own call-depth backstop is 16;
+    /// a cap below that is what reports deep recursion as fuel rather than as
+    /// a call-depth error.
+    pub max_steps: Option<u64>,
 }
 
 impl Default for Budgets {
@@ -175,6 +194,7 @@ impl Default for Budgets {
             max_nodes: 10_000,
             intern_bytes: None,
             revisions_per_second: None,
+            max_steps: None,
         }
     }
 }
@@ -719,8 +739,8 @@ fn mount_with(
         })
         .snapshot_gate(Arc::new(move |snapshot, eval_time| {
             budget_gate(&gate, snapshot, eval_time)
-        }));
-    fuel::arm_eval_fuel(manifest.budgets.eval_time);
+        }))
+        .with_fuel(fuel::fuel_budget(&manifest.budgets));
     let mut surface = builder
         .mount(world, parent, source, glyph)
         .map_err(|err| GuestError {
@@ -845,7 +865,15 @@ impl GuestHandle {
                 self.absorb_ok();
                 Ok(())
             }
-            Err(err) => Err(self.absorb(err)),
+            Err(err) => {
+                let error = self.absorb(err);
+                if budget_only(&error.diagnostics) {
+                    self.show_budget_overlay(world, &error.diagnostics);
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
         }
     }
 
@@ -853,8 +881,10 @@ impl GuestHandle {
     ///
     /// A derived-edge refusal does not call the interpreter. A capability
     /// refusal or `invalid_transition` comes back as [`GuestError`] and does
-    /// not replace the tree. A budget miss still returns the commit when the
-    /// store accepted it, and does not project the new tree.
+    /// not replace the tree. A fuel stop is a budget nudge too: nothing from
+    /// that eval is committed, the last good tree stays, and the session can
+    /// run the next invoke. A post-eval budget miss still returns the commit
+    /// when the store accepted it, and does not project the new tree.
     pub fn invoke_action(
         &mut self,
         world: &mut rndr_core::World,
@@ -899,7 +929,17 @@ impl GuestHandle {
                 self.absorb_ok();
                 Ok(commit)
             }
-            Err(err) => Err(self.absorb(err)),
+            Err(err) => {
+                let error = self.absorb(err);
+                if error
+                    .diagnostics
+                    .iter()
+                    .any(|note| note.code == GuestCode::Budget)
+                {
+                    self.show_budget_overlay(world, &error.diagnostics);
+                }
+                Err(error)
+            }
         }
     }
 
@@ -955,11 +995,14 @@ impl GuestHandle {
         match result {
             Ok(commits) => Ok(commits),
             Err(err) => {
-                if notes.is_empty() {
-                    notes.push(diagnostic_from_ui(&err, self.file.as_deref()));
-                    self.last_notes = notes.clone();
+                self.explain(&err, &mut notes);
+                self.last_notes = notes.clone();
+                if budget_only(&notes) {
+                    self.show_budget_overlay(world, &notes);
+                    Ok(commits)
+                } else {
+                    Err(GuestError { diagnostics: notes })
                 }
-                Err(GuestError { diagnostics: notes })
             }
         }
     }
@@ -1029,8 +1072,13 @@ impl GuestHandle {
                 }
             }
             Err(err) => {
-                let error = self.absorb(err);
-                kept(error.diagnostics)
+                let mut notes = self.take_notes();
+                self.explain(&err, &mut notes);
+                if notes.iter().any(|note| note.code == GuestCode::Budget) {
+                    return self.rollback_reload(world, notes, file_ref);
+                }
+                self.last_notes = notes.clone();
+                kept(notes)
             }
         }
     }
@@ -1188,8 +1236,9 @@ impl GuestHandle {
         lock(&self.live.notes).clear();
     }
 
-    fn arm_fuel(&self) {
-        fuel::arm_eval_fuel(lock(&self.live.budgets).eval_time);
+    fn arm_fuel(&mut self) {
+        let budgets = *lock(&self.live.budgets);
+        fuel::install_fuel(self.surface.session(), &budgets);
     }
 
     fn take_notes(&mut self) -> Vec<GuestDiagnostic> {
@@ -1200,13 +1249,26 @@ impl GuestHandle {
         self.last_notes = self.take_notes();
     }
 
+    fn explain(&self, err: &GraphemeUiError, notes: &mut Vec<GuestDiagnostic>) {
+        if let Some(diagnostic) = fuel_diag_from(err, self.file.as_deref()) {
+            notes.insert(0, diagnostic);
+        } else if notes.is_empty() {
+            notes.push(diagnostic_from_ui(err, self.file.as_deref()));
+        }
+    }
+
     fn absorb(&mut self, err: GraphemeUiError) -> GuestError {
         let mut notes = self.take_notes();
-        if notes.is_empty() {
-            notes.push(diagnostic_from_ui(&err, self.file.as_deref()));
-        }
+        self.explain(&err, &mut notes);
         self.last_notes = notes.clone();
         GuestError { diagnostics: notes }
+    }
+
+    fn show_budget_overlay(&mut self, world: &mut rndr_core::World, notes: &[GuestDiagnostic]) {
+        let Some(first) = notes.iter().find(|note| note.code == GuestCode::Budget) else {
+            return;
+        };
+        self.surface.show_overlay(world, &overlay_of(first));
     }
 
     fn show(&mut self, world: &mut rndr_core::World, diagnostic: &GuestDiagnostic) {
@@ -1337,7 +1399,23 @@ fn wrong_state(op: &str, message: &str, file: Option<&str>) -> GuestDiagnostic {
     )
 }
 
+fn budget_only(notes: &[GuestDiagnostic]) -> bool {
+    !notes.is_empty() && notes.iter().all(|note| note.code == GuestCode::Budget)
+}
+
+fn fuel_diag_from(err: &GraphemeUiError, file: Option<&str>) -> Option<GuestDiagnostic> {
+    match err {
+        GraphemeUiError::Session(sdk) => sdk
+            .fuel_exhausted()
+            .map(|fuel| check::fuel_diagnostic(fuel, file)),
+        _ => None,
+    }
+}
+
 fn diagnostic_from_ui(err: &GraphemeUiError, file: Option<&str>) -> GuestDiagnostic {
+    if let Some(diagnostic) = fuel_diag_from(err, file) {
+        return diagnostic;
+    }
     let message = err.to_string();
     let (code, severity, help) = if matches!(err, GraphemeUiError::StaleAction(_))
         || message.contains("stale_action")

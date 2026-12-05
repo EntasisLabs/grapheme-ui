@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use grapheme_artifact::ArtifactEnvelope;
 use grapheme_artifact::mir::{MirFunction, MirInst, MirProgram, MirView, MirViewNode};
-use grapheme_runtime::{AppSnapshot, CapabilityCall, EvalTree};
+use grapheme_runtime::{AppSnapshot, CapabilityCall, EvalTree, FuelExhausted, FuelStop};
 use serde_json::Value as JsonValue;
 
 use super::{
@@ -143,8 +143,10 @@ pub(super) fn assess_budget(
     had_tree: bool,
     file: Option<&str>,
 ) -> Vec<GuestDiagnostic> {
-    // Post-eval backstop. Preemption, when grapheme grows a fuel hook, is
-    // `fuel::arm_eval_fuel` before the interpreter call. See `guest/fuel.rs`.
+    // Post-eval backstop. Fuel ([`super::fuel`]) already stopped a loop, call,
+    // or recursive entry that passed the step cap or the deadline. This check
+    // still discards a finished snapshot that is over the node, intern, or
+    // revision budget, and a zero `eval_time` on a view that charged no step.
     let mut out = Vec::new();
     if over_time(eval_time, budgets.eval_time) {
         out.push(budget_diag(
@@ -694,6 +696,39 @@ fn is_set_fields(call: &CapabilityCall) -> bool {
 fn over_time(elapsed: Duration, limit: Duration) -> bool {
     // A zero budget always misses, including when the clock reads 0.
     limit.is_zero() || elapsed > limit
+}
+
+/// A fuel stop is a budget nudge. Line and column come from the fuel span.
+pub(super) fn fuel_diagnostic(fuel: &FuelExhausted, file: Option<&str>) -> GuestDiagnostic {
+    let at = fuel.span.map(|span| (span.line, span.column));
+    let (budget, observed, limit) = match fuel.stop {
+        FuelStop::Steps => (
+            "max_steps",
+            fuel.steps.to_string(),
+            fuel.max_steps.unwrap_or(fuel.steps).to_string(),
+        ),
+        FuelStop::Deadline => (
+            "eval_time",
+            fuel.elapsed
+                .map(format_duration)
+                .unwrap_or_else(|| "deadline".to_string()),
+            format_duration(fuel.timeout.unwrap_or_default()),
+        ),
+    };
+    let at_text = fuel
+        .span
+        .map(|span| format!(" at {span}"))
+        .unwrap_or_default();
+    diag(
+        GuestCode::Budget,
+        GuestSeverity::Nudge,
+        format!("budget {budget} exceeded: observed {observed}, limit {limit}{at_text}"),
+        Some(format!(
+            "the {budget} budget missed ({fuel}), so this eval was discarded and the last good tree is unchanged. repeated misses stay a nudge and do not escalate"
+        )),
+        file,
+        at,
+    )
 }
 
 fn budget_diag(

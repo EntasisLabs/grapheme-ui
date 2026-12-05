@@ -10,7 +10,7 @@ use grapheme_runtime::AppSnapshot;
 pub use grapheme_runtime::{
     CapabilityCall, CapabilityHost, HostCallError, ModuleRegistry, PolicyGuard,
 };
-use grapheme_sdk::GraphemeEngine;
+use grapheme_sdk::{FuelBudget, GraphemeEngine};
 use rndr_view::{AdapterSet, ElementAdapter};
 use serde_json::Value as JsonValue;
 
@@ -60,6 +60,8 @@ pub struct SurfaceBuilder {
     timed_evals: bool,
     /// When set, a snapshot that fails the gate is not projected.
     gate: Option<SnapshotGate>,
+    /// Guest fuel. Unset on a normal surface, so that path does not count steps.
+    fuel: Option<FuelBudget>,
 }
 
 impl Default for SurfaceBuilder {
@@ -80,7 +82,17 @@ impl SurfaceBuilder {
             adapters: AdapterRegistry::standard().clone(),
             timed_evals: false,
             gate: None,
+            fuel: None,
         }
+    }
+
+    /// Fuel for every eval of the session this builder mounts.
+    ///
+    /// A normal surface leaves this unset. The interpreter then does not count
+    /// steps and does not read a clock.
+    pub(crate) fn with_fuel(mut self, budget: FuelBudget) -> Self {
+        self.fuel = Some(budget);
+        self
     }
 
     /// Time each interpreter eval on the session thread.
@@ -240,6 +252,9 @@ impl SurfaceBuilder {
         }
         if let Some(configure) = self.registry {
             builder = builder.configure_module_registry(configure);
+        }
+        if let Some(fuel) = self.fuel {
+            builder = builder.with_fuel(fuel);
         }
         Ok(builder.build())
     }

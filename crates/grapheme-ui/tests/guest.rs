@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use grapheme_ui::guest::{
-    AllowList, Budgets, CapabilityGrant, DataGrant, DerivedEdges, GuestCode, GuestManifest,
-    GuestSeverity, ThemeGrant, mount_guest, with_guest,
+    AllowList, Budgets, CapabilityGrant, DataGrant, DerivedEdges, GuestCode, GuestError,
+    GuestManifest, GuestSeverity, ThemeGrant, mount_guest, with_guest,
 };
-use grapheme_ui::{ERROR_OVERLAY_KEY, install};
+use grapheme_ui::{ERROR_OVERLAY_KEY, GraphemeSurface, install};
 use rndr_core::{App, Entity, Label, Layout, World};
 use serde_json::json;
 
@@ -88,6 +88,40 @@ view V on S {
   }
 }
 glyph App on S { expose Open V }
+"#;
+
+const SPIN: &str = r#"
+state S { n: Int = 0 }
+mutation Inc on S { apply { n: $n + 1 } }
+task Spin on S { call Loop }
+iterator Loop on S @loop(merge: "replace") {
+  apply { n: $n }
+}
+view V on S { Text("{$n}") }
+glyph App on S { expose Spin, Inc V }
+"#;
+
+const DIVE: &str = r#"
+state S { n: Int = 0 }
+mutation Inc on S { apply { n: $n + 1 } }
+task Dive on S { call Nest }
+iterator Nest on S @recursive(max_depth: 80) {
+  call Nest
+}
+view V on S { Text("{$n}") }
+glyph App on S { expose Dive, Inc V }
+"#;
+
+const LOOP_VIEW: &str = r#"
+state S { n: Int = 0 }
+mutation Inc on S { apply { n: $n + 1 } }
+view V on S {
+  Column {
+    Text("{$n}")
+    again: V
+  }
+}
+glyph App on S { expose Inc V }
 "#;
 
 const PHASE: &str = r#"
@@ -760,4 +794,177 @@ fn glass_panel_mounts_under_a_narrow_manifest_and_logs_the_switch() {
     assert_eq!(log[0].action, "SetOn");
     assert_eq!(log[0].to_state.as_ref().unwrap()["on"], json!(true));
     assert_eq!(log[0].from_state.as_ref().unwrap()["on"], json!(false));
+}
+
+fn fuel_manifest(max_steps: u64) -> GuestManifest {
+    GuestManifest {
+        budgets: Budgets {
+            eval_time: Duration::from_secs(2),
+            max_steps: Some(max_steps),
+            ..Budgets::default()
+        },
+        ..GuestManifest::default()
+    }
+}
+
+fn assert_step_stop(err: &GuestError, source: &str, marker: &str) {
+    let diagnostic = err
+        .diagnostics
+        .iter()
+        .find(|note| note.code == GuestCode::Budget)
+        .unwrap_or_else(|| panic!("expected a budget diagnostic, got {err:?}"));
+    assert_eq!(diagnostic.severity, GuestSeverity::Nudge);
+    assert!(diagnostic.message.contains("max_steps"), "{diagnostic}");
+    let line = source
+        .lines()
+        .position(|entry| entry.contains(marker))
+        .unwrap_or_else(|| panic!("marker {marker} missing")) as u32
+        + 1;
+    assert_eq!(diagnostic.line, Some(line), "{diagnostic}");
+    assert!(diagnostic.column.unwrap_or(0) >= 1, "{diagnostic}");
+    let shown = diagnostic.to_string();
+    assert!(shown.contains("help:"), "{shown}");
+    assert!(shown.contains(&line.to_string()), "{shown}");
+}
+
+#[test]
+fn an_infinite_loop_stops_and_the_host_keeps_running() {
+    let (mut app, parent) = host();
+    let mut guest = mount_guest(
+        app.world_mut(),
+        parent,
+        SPIN,
+        &fuel_manifest(20),
+        Some("App"),
+    )
+    .unwrap();
+    assert_eq!(content(&guest), "0");
+    let err = guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Spin"))
+        .unwrap_err();
+    assert_step_stop(&err, SPIN, "iterator Loop");
+    assert_eq!(content(&guest), "0");
+    assert!(overlay(&guest, app.world()).is_some());
+    assert_eq!(app.world().get::<Label>(parent).unwrap().text, "host");
+
+    guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Inc"))
+        .unwrap();
+    assert_eq!(content(&guest), "1");
+    let again = guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Spin"))
+        .unwrap_err();
+    assert_eq!(again.diagnostics[0].code, GuestCode::Budget);
+    assert_eq!(again.diagnostics[0].severity, GuestSeverity::Nudge);
+    assert_eq!(content(&guest), "1");
+    assert_eq!(app.world().get::<Label>(parent).unwrap().text, "host");
+}
+
+#[test]
+fn deep_recursion_stops_and_the_host_keeps_running() {
+    let (mut app, parent) = host();
+    let mut guest = mount_guest(
+        app.world_mut(),
+        parent,
+        DIVE,
+        &fuel_manifest(8),
+        Some("App"),
+    )
+    .unwrap();
+    assert_eq!(content(&guest), "0");
+    let err = guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Dive"))
+        .unwrap_err();
+    assert_step_stop(&err, DIVE, "@recursive");
+    assert_eq!(content(&guest), "0");
+    assert!(overlay(&guest, app.world()).is_some());
+    assert_eq!(app.world().get::<Label>(parent).unwrap().text, "host");
+
+    guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Inc"))
+        .unwrap();
+    assert_eq!(content(&guest), "1");
+    assert!(guest.diagnostics().is_empty(), "{:?}", guest.diagnostics());
+}
+
+#[test]
+fn a_normal_guest_is_unaffected_by_the_default_fuel_budget() {
+    let (mut app, parent) = host();
+    let mut guest = mount_guest(
+        app.world_mut(),
+        parent,
+        LITERAL,
+        &GuestManifest::default(),
+        None,
+    )
+    .unwrap();
+    let nodes = guest.snapshot().unwrap().tree.len();
+    assert!(
+        nodes > 8,
+        "a short list should not trip the step cap, got {nodes}"
+    );
+    assert!(guest.diagnostics().is_empty(), "{:?}", guest.diagnostics());
+    guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Nop"))
+        .unwrap();
+    assert!(guest.diagnostics().is_empty(), "{:?}", guest.diagnostics());
+    assert!(guest.snapshot().unwrap().tree.len() > 8);
+}
+
+#[test]
+fn a_plain_surface_leaves_fuel_unset() {
+    let mut app = App::new();
+    install(&mut app);
+    let parent = app.world_mut().spawn((Layout::column(),));
+    let mut surface =
+        GraphemeSurface::mount(app.world_mut(), parent, COUNTER, Some("App")).unwrap();
+    assert!(surface.session().fuel().is_unset());
+}
+
+#[test]
+fn a_fuel_miss_on_reload_restores_the_previous_program() {
+    let (mut app, parent) = host();
+    let mut guest = mount_guest(
+        app.world_mut(),
+        parent,
+        COUNTER,
+        &GuestManifest::default(),
+        Some("App"),
+    )
+    .unwrap();
+    guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Inc"))
+        .unwrap();
+    assert_eq!(content(&guest), "1");
+    guest.set_budgets(Budgets {
+        eval_time: Duration::from_secs(2),
+        max_steps: Some(4),
+        ..Budgets::default()
+    });
+    let report = guest.reload(app.world_mut(), LOOP_VIEW, None);
+    assert!(
+        report.rolled_back,
+        "a fuel miss on the new view should roll back: {report:?}"
+    );
+    assert!(!report.applied);
+    let shown = report
+        .diagnostics
+        .iter()
+        .map(|diag| diag.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(shown.contains("rolled back"), "{shown}");
+    assert!(shown.contains("max_steps"), "{shown}");
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|diag| diag.code == GuestCode::Budget && diag.line.is_some()),
+        "{shown}"
+    );
+    assert_eq!(content(&guest), "1");
+    guest
+        .invoke_action(app.world_mut(), &expose_id(&guest, "Inc"))
+        .unwrap();
+    assert_eq!(content(&guest), "2");
 }
