@@ -58,7 +58,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libfontconfig1-dev
       - uses: Swatinem/rust-cache@v2
       - name: Clippy (desktop)
-        run: cargo clippy --locked -p grapheme-ui -p grapheme-ui-cli -p counter-desktop -p embed --all-targets --features desktop -- -D warnings
+        run: cargo clippy --locked -p grapheme-ui -p grapheme-ui-cli -p counter-desktop -p embed -p guest-panel --all-targets --features desktop -- -D warnings
 
   # PNG goldens need a software adapter. IR goldens run in the check job on
   # every OS; this job is the only one that links rndr_render's observe feature.

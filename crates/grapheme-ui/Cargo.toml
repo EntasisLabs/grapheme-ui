@@ -30,6 +30,7 @@ capture = ["dep:rndr_render", "rndr_render/observe", "dep:png"]
 [dependencies]
 grapheme-sdk = { workspace = true }
 grapheme-runtime = { workspace = true }
+grapheme-artifact = { workspace = true }
 rndr_core = { workspace = true }
 rndr_ui = { workspace = true }
 rndr_view = { workspace = true }

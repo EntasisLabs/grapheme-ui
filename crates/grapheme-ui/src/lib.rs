@@ -26,13 +26,14 @@
 //! # Surfaces
 //!
 //! [`GraphemeSurface`] mounts a UI glyph (`glyph Name on Store { … }`) under
-//! an rndr parent entity, projects View IR into `Column`/`Row`/`Text`/`Button`/
-//! `TextField` widgets, and routes activations back through
-//! [`grapheme_sdk::GraphemeStoreSession::invoke_action`]. Widget events are
-//! routed by entity through [`rndr_view::EventRoute`]: a button `click` passes
-//! no payload, and `Switch`, `Checkbox`, `Slider`, and `TextField` `change`
-//! events pass `{ "value": ... }`. [`rndr_ui::controls::HostIntent::Command`]
-//! tokens remain as a deprecated compatibility shim.
+//! an rndr parent entity, projects View IR into widgets, and routes activations
+//! back through [`grapheme_sdk::GraphemeStoreSession::invoke_action`]. Widget
+//! events are routed by entity through [`rndr_view::EventRoute`].
+//!
+//! [`guest`] mounts an untrusted, interpreted program under a host-owned
+//! entity. The host passes a manifest (components, ops, data, capabilities,
+//! budgets). grapheme-ui returns structured diagnostics; it does not talk to
+//! an agent.
 
 #![deny(missing_docs)]
 
@@ -43,6 +44,7 @@ pub mod desktop;
 mod engine;
 mod error;
 mod eval_view;
+pub mod guest;
 mod load;
 mod project;
 mod registry;

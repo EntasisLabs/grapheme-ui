@@ -95,6 +95,17 @@ cargo test -p embed
 
 `cargo run -p embed --features desktop` opens the same shell in a window (needs a display). rndr apps depend on grapheme-ui; rndr itself does not.
 
+## Guest programs
+
+`guest::mount_guest` interprets an untrusted `.gr` program under a parent the rndr app owns. The host passes a `GuestManifest`: which elements (or a named group such as `controls`), which ops, which store fields, and which host I/O modules. The program is checked against that manifest before anything is shown. A disallowed component, op, or field is a compile error with a `help:` line. A capability the manifest did not grant refuses that invoke and leaves the last good tree up. An `eval_time` or `max_nodes` miss does the same with a nudge, and the first miss shows only an error overlay.
+
+```sh
+cargo run -p guest-panel
+cargo test -p guest-panel
+```
+
+`guest-panel` mounts `examples/glass-panel.gr` in a host region and prints a refused script's diagnostics. Several guests can be parked with `GuestHandle::drive`. `GraphemeSurface::drive` is still one surface per world.
+
 ## UI harness and goldens
 
 [`grapheme_ui::testing::Harness`](crates/grapheme-ui/src/testing.rs) mounts a `.gr` file with no window. It drives an action, a synthetic pointer click, or a key, then reads the View IR, the access tree, and laid-out rects. [`Harness::settle`](crates/grapheme-ui/src/testing.rs) runs frames until the View IR repeats. That is the wait a later worker-thread session uses; today the session runs on the calling thread.

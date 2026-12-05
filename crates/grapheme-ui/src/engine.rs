@@ -4,13 +4,25 @@
 //! module does not construct a [`grapheme_runtime::StoreSession`] itself.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use grapheme_runtime::AppSnapshot;
 pub use grapheme_runtime::{
     CapabilityCall, CapabilityHost, HostCallError, ModuleRegistry, PolicyGuard,
 };
 use grapheme_sdk::GraphemeEngine;
 use rndr_view::{AdapterSet, ElementAdapter};
 use serde_json::Value as JsonValue;
+
+use crate::load::Diagnostic;
+
+/// Called with a fresh snapshot and the interpreter time that produced it.
+///
+/// `Err` means the snapshot must not be projected. The surface keeps the last
+/// accepted tree and shows the diagnostic. Guest budgets use this. A normal
+/// surface leaves it unset, so the check is not on that path.
+pub(crate) type SnapshotGate =
+    Arc<dyn Fn(&AppSnapshot, Duration) -> Result<(), Diagnostic> + Send + Sync>;
 
 use crate::registry::AdapterRegistry;
 
@@ -43,6 +55,11 @@ pub struct SurfaceBuilder {
     catalog: Option<String>,
     /// Element adapters. The default set is the built-ins plus rndr_view v0.
     adapters: AdapterRegistry,
+    /// Time interpreter calls on the session thread. Guest mounts set this.
+    /// The default surface does not, so its worker never reads the clock.
+    timed_evals: bool,
+    /// When set, a snapshot that fails the gate is not projected.
+    gate: Option<SnapshotGate>,
 }
 
 impl Default for SurfaceBuilder {
@@ -61,7 +78,60 @@ impl SurfaceBuilder {
             registry: None,
             catalog: None,
             adapters: AdapterRegistry::standard().clone(),
+            timed_evals: false,
+            gate: None,
         }
+    }
+
+    /// Time each interpreter eval on the session thread.
+    ///
+    /// The default worker does not read the clock. Guest mounts turn this on
+    /// so a budget can see eval time without touching the normal surface path.
+    pub(crate) fn time_evals(mut self) -> Self {
+        self.timed_evals = true;
+        self
+    }
+
+    pub(crate) fn evals_are_timed(&self) -> bool {
+        self.timed_evals
+    }
+
+    /// Reject snapshots the closure returns `Err` for. They are not projected.
+    pub(crate) fn snapshot_gate(mut self, gate: SnapshotGate) -> Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    pub(crate) fn take_gate(&mut self) -> Option<SnapshotGate> {
+        self.gate.take()
+    }
+
+    /// Keep adapters and catalog elements named in `keep`.
+    pub(crate) fn retain_adapters(mut self, keep: &std::collections::HashSet<String>) -> Self {
+        self.adapters.retain_names(keep);
+        if let Some(doc) = self.catalog.as_mut() {
+            *doc = crate::registry::filter_catalog_json(doc, keep);
+        }
+        self
+    }
+
+    /// Run `first` before any interceptor already set. `Some` from `first` wins.
+    pub(crate) fn chain_interceptor<F>(mut self, first: F) -> Self
+    where
+        F: Fn(&CapabilityCall) -> Option<Result<JsonValue, HostCallError>> + Send + Sync + 'static,
+    {
+        let first = Arc::new(first);
+        let previous = self.interceptor.take();
+        self.interceptor = Some(Arc::new(move |call| {
+            if let Some(answer) = first(call) {
+                return Some(answer);
+            }
+            match &previous {
+                Some(prev) => prev(call),
+                None => None,
+            }
+        }));
+        self
     }
 
     /// Register one element. A name that is already registered is replaced,

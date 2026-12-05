@@ -6,6 +6,7 @@ members = [
     "examples/counter",
     "examples/counter-desktop",
     "examples/embed",
+    "examples/guest-panel",
 ]
 
 [workspace.package]
@@ -32,6 +33,9 @@ notify = "6.1.1"
 # its default `stage-b` feature does not pull grapheme-aot-container.
 grapheme-sdk = { git = "https://github.com/EntasisLabs/grapheme", rev = "6995db512ab104660f22abf5472a4754c8325749", version = "0.11.0", default-features = false, features = ["slim"] }
 grapheme-runtime = { git = "https://github.com/EntasisLabs/grapheme", rev = "6995db512ab104660f22abf5472a4754c8325749", version = "0.11.0", default-features = false }
+# Same pin as the SDK. Guest checks walk the MIR envelope (`ArtifactEnvelope`),
+# which the SDK returns but does not re-export.
+grapheme-artifact = { git = "https://github.com/EntasisLabs/grapheme", rev = "6995db512ab104660f22abf5472a4754c8325749", version = "0.5.0" }
 
 # Renderer: opt-in at the *application* Cargo.toml (model A). This bridge is
 # the only crate that depends on both Grapheme and rndr. rndr never depends

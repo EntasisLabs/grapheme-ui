@@ -47,3 +47,17 @@ RFC-0007: the primitive catalog is owned by GraphemeUI. `crates/grapheme-ui/cata
 `project` dispatches `$prim` through the element adapter registry (`SurfaceBuilder::register` / `register_all`). The eight built-ins and rndr_view v0 share that table. Last registration wins. Catalogs from the registered adapters are merged and passed to `element_catalog`. rndr-view v0 `Text` and `Button` replace the earlier entries; one name each. grapheme-ui's projectors for those two stay until rndr_view's match their look. The hot path borrows `EvalNode` as `ViewNode` / `PropSlot` and does not build JSON. `Divider` is a built-in adapter. A host can still pass `element_catalog` to replace the merged document. The catalog hook ships in grapheme 0.10.0.
 
 `style { }` is language data (RFC-0007 C.5), not a catalog prop. grapheme type-checks it and this crate maps the View IR onto rndr `Layout` (`Align`, `Padding`, `MaxSize`), `TextStyle`, and rndr_ui theme tokens. `Spacer` and `Stack` are catalog elements here; the compiler does not special-case them.
+
+## Guest programs (agent-scripted UI)
+
+An rndr app that wants an agent-authored glyph calls `guest::mount_guest`. The host owns the window and the parent entity. The guest is a Grapheme program interpreted by the store session (not AOT). It has no authority over parent history or host I/O. grapheme-ui returns structured diagnostics; it does not talk to the agent.
+
+The manifest intersects the host catalog (`SurfaceBuilder` adapters, default `grapheme-ui/v2`) with the granted components, then compiles. Ops, fields, and a literal node count are checked on the MIR the compiler already emits. Failures are compile errors with `help:`. At runtime, only a missing capability (`http`, `tcp`, …) or a write outside the write grant refuses the invoke. Budget misses (`eval_time`, `max_nodes`, optional intern bytes and revisions per second) discard that snapshot and keep the last good tree. They do not escalate. A zero `eval_time` always misses. The first miss, with no prior tree, shows only the error overlay.
+
+`GuestHandle::drive` can park several guests. `GraphemeSurface::drive` stays one surface per world, and guests do not use that slot.
+
+Guests consume the host `UiTheme` through style roles. `ThemeGrant::Set` is refused. No current Grapheme syntax writes `UiTheme`.
+
+Derived edges (an op legal only from a proven lifecycle state) are not in the language. The runtime already rejects a transition that is not in the field's state machine, and that failure is `GuestCode::WrongState`. `DerivedEdges` is the host extension point. No syntax was added.
+
+`eval_time` is measured around the interpreter call on the session thread and applied after the eval returns, so a tree is never truncated mid-eval. The pinned runtime has no fuel hook, so a runaway loop is not preempted. Intern bytes, when set, sum realized keys and string props; the session intern pool does not expose its size. Both optional budgets are skipped when unset, and none of these checks run on `GraphemeSurface`'s own sync and click path.

@@ -1156,6 +1156,7 @@ dependencies = [
 name = "grapheme-ui"
 version = "0.3.1"
 dependencies = [
+ "grapheme-artifact",
  "grapheme-runtime",
  "grapheme-sdk",
  "notify",
@@ -1175,6 +1176,15 @@ name = "grapheme-ui-cli"
 version = "0.3.1"
 dependencies = [
  "grapheme-ui",
+]
+
+[[package]]
+name = "guest-panel"
+version = "0.3.1"
+dependencies = [
+ "grapheme-ui",
+ "rndr_core",
+ "rndr_ui",
 ]
 
 [[package]]

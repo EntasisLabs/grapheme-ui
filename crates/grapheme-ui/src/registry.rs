@@ -95,6 +95,16 @@ impl AdapterRegistry {
         self.adapters.iter()
     }
 
+    /// Drop adapters whose element name is not in `keep`. Order of the rest is unchanged.
+    pub(crate) fn retain_names(&mut self, keep: &std::collections::HashSet<String>) {
+        self.adapters
+            .retain(|adapter| keep.contains(&adapter.catalog.name));
+        self.index.clear();
+        for (index, adapter) in self.adapters.iter().enumerate() {
+            self.index.insert(adapter.catalog.name.clone(), index);
+        }
+    }
+
     /// One catalog document for the compiler. `$catalog` is [`CATALOG_ID`].
     pub(crate) fn catalog_json(&self) -> String {
         let elements: Vec<JsonValue> = self
@@ -211,6 +221,22 @@ pub(crate) fn route(
         event,
         drain,
     }
+}
+
+/// Keep catalog elements whose names are in `keep`. `$catalog` is unchanged.
+pub(crate) fn filter_catalog_json(json: &str, keep: &std::collections::HashSet<String>) -> String {
+    let Ok(mut value) = serde_json::from_str::<JsonValue>(json) else {
+        return json.to_string();
+    };
+    if let Some(elements) = value.get_mut("elements").and_then(JsonValue::as_array_mut) {
+        elements.retain(|element| {
+            element
+                .get("name")
+                .and_then(JsonValue::as_str)
+                .is_some_and(|name| keep.contains(name))
+        });
+    }
+    value.to_string()
 }
 
 fn element_json(element: &CatalogElement) -> JsonValue {
