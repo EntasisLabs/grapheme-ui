@@ -17,7 +17,7 @@ host application
 - **Grapheme** never depends on this crate or on rndr.
 - **rndr** never depends on Grapheme or this crate. rndr apps depend on grapheme-ui; rndr itself does not.
 - **Host apps** that want Grapheme UI add `grapheme-ui` to their `Cargo.toml` (opt-in at the app, not inside rndr).
-- This crate depends on **grapheme** (`grapheme-sdk`, `grapheme-runtime`) at git commit `6995db5` ([grapheme#59](https://github.com/EntasisLabs/grapheme/pull/59) merged to main: typed store values, on the typed view tree from [grapheme#57](https://github.com/EntasisLabs/grapheme/pull/57) and `set_export_ir` from [grapheme#58](https://github.com/EntasisLabs/grapheme/pull/58)) and **rndr** at git commit `b163933` ([rndr#184](https://github.com/EntasisLabs/rndr/pull/184), `rndr_view`). Every rndr crate is pinned to that rev, including `rndr_view` (`publish = false`). When `rndr_view` is on crates.io, switch those git dependencies back. `SurfaceBuilder::register` / `register_all` merge adapter catalogs into the document passed on every compile. Default tests stay headless: no window and no GPU.
+- This crate depends on **grapheme** (`grapheme-sdk`, `grapheme-runtime`, `grapheme-artifact`) at git commit `d9aa30c` (grapheme main at the [grapheme#60](https://github.com/EntasisLabs/grapheme/pull/60) merge: interpreter fuel, on the typed view tree and `set_export_ir`). **rndr** stays at git commit `b163933` ([rndr#184](https://github.com/EntasisLabs/rndr/pull/184), `rndr_view`). Every rndr crate is pinned to that rev, including `rndr_view` (`publish = false`). When `rndr_view` is on crates.io, switch those git dependencies back. `SurfaceBuilder::register` / `register_all` merge adapter catalogs into the document passed on every compile. Default tests stay headless: no window and no GPU.
 
 A later convenience re-export on the rndr facade (`features = ["grapheme"]`) is model **B** and is deliberately deferred.
 
@@ -94,6 +94,17 @@ cargo test -p embed
 ```
 
 `cargo run -p embed --features desktop` opens the same shell in a window (needs a display). rndr apps depend on grapheme-ui; rndr itself does not.
+
+## Guest programs
+
+`guest::mount_guest` interprets an untrusted `.gr` program under a parent the rndr app owns. The host passes a `GuestManifest`: which elements (or a named group such as `controls`), which ops, which store fields, and which host I/O modules. `GuestManifest::default` is the standalone preset. `GuestManifest::locked` grants nothing until `grant_components`, `grant_ops`, `grant_read`, `grant_write`, `grant_capabilities`, or `grant_theme_roles`; use that for an agent-written script embedded in a third-party app. The program is checked against that manifest before anything is shown. A disallowed component, op, or field is a compile error with a `help:` line. A capability the manifest did not grant refuses that invoke and leaves the last good tree up. An `eval_time` or `max_nodes` miss does the same with a nudge, and the first miss shows only an error overlay.
+
+```sh
+cargo run -p guest-panel
+cargo test -p guest-panel
+```
+
+`guest-panel` mounts `examples/glass-panel.gr` in a host region and prints a refused script's diagnostics. Several guests can be parked with `GuestHandle::drive`. `GraphemeSurface::drive` is still one surface per world.
 
 ## UI harness and goldens
 

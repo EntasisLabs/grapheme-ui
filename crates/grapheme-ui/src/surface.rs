@@ -1,6 +1,8 @@
 //! Mount a Grapheme UI glyph into an rndr world.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
 
 use std::path::Path;
 
@@ -18,9 +20,15 @@ use rndr_ui::controls::host_intent;
 use rndr_view::{PayloadValue, RoutedEvent};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
+use crate::engine::SnapshotGate;
 use crate::error::GraphemeUiError;
 use crate::project::{self, Projection};
 use crate::registry::{self, AdapterRegistry};
+
+/// Host veto for one action id, used by guests to apply derived-edge checks.
+///
+/// `Ok` lets the action run. `Err` skips that action and records the message.
+pub(crate) type BeforeJob = Arc<dyn Fn(&ViewAction) -> Result<(), String> + Send + Sync>;
 
 /// Marker + identity for a projected View IR node.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +77,15 @@ pub struct GraphemeSurface {
     registry: AdapterRegistry,
     /// Banner shown over the last good tree when a reload fails to compile.
     overlay: Option<Entity>,
+    /// Guest budget gate. Unset on a normal surface, so projection does not call it.
+    gate: Option<SnapshotGate>,
+    /// When set, [`Self::drain_actions`] records each job it enqueues.
+    trace_jobs: bool,
+    traced_jobs: Vec<(String, Option<JsonValue>)>,
+    /// Optional per-action veto. Unset on a normal surface.
+    before_job: Option<BeforeJob>,
+    /// Vetoes from the latest drain, as `(op, message)`.
+    job_denials: Vec<(String, String)>,
 }
 
 impl GraphemeSurface {
@@ -95,7 +112,7 @@ impl GraphemeSurface {
 impl SurfaceBuilder {
     /// Compile `source` with this engine configuration and project the glyph.
     pub fn mount(
-        self,
+        mut self,
         world: &mut World,
         parent: Entity,
         source: &str,
@@ -107,6 +124,8 @@ impl SurfaceBuilder {
                 crate::registry::retired_catalog_diagnostic()
             )));
         }
+        let timed = self.evals_are_timed();
+        let gate = self.take_gate();
         let catalog = self.catalog_document();
         let registry = self.adapters().clone();
         let engine = self.engine()?;
@@ -114,8 +133,16 @@ impl SurfaceBuilder {
         // The projector reads `snapshot.tree`. Building the JSON export here
         // would put it back on every snapshot and click.
         session.set_export_ir(false);
+        // Only guest mounts time this call. The normal surface never reads the clock.
+        let started = timed.then(Instant::now);
         let snapshot = session.mount(glyph)?;
-        let bridge = SessionBridge::spawn(session)?;
+        let eval_time = started.map(|start| start.elapsed()).unwrap_or_default();
+        let mut bridge = if timed {
+            SessionBridge::spawn_timed(session)?
+        } else {
+            SessionBridge::spawn(session)?
+        };
+        bridge.seed_eval_time(eval_time);
         let root = world.spawn((Layout {
             width: Size::Fill,
             height: Size::Hug,
@@ -132,6 +159,11 @@ impl SurfaceBuilder {
             catalog,
             registry,
             overlay: None,
+            gate,
+            trace_jobs: false,
+            traced_jobs: Vec::new(),
+            before_job: None,
+            job_denials: Vec::new(),
         };
         surface.project_snapshot(world, snapshot)?;
         Ok(surface)
@@ -235,7 +267,7 @@ impl GraphemeSurface {
         }
     }
 
-    fn show_overlay(&mut self, world: &mut World, diagnostic: &Diagnostic) {
+    pub(crate) fn show_overlay(&mut self, world: &mut World, diagnostic: &Diagnostic) {
         self.clear_overlay(world);
         let text = format_diagnostic(diagnostic);
         let entity = world.spawn((
@@ -278,12 +310,62 @@ impl GraphemeSurface {
     /// While a task is in flight this returns the snapshot already projected
     /// for the latest commit, so a caller does not block on the capability.
     pub fn sync(&mut self, world: &mut World) -> Result<&AppSnapshot, GraphemeUiError> {
+        self.bridge.ensure_checked_in()?;
         if self.bridge.inflight() {
             return Ok(self.last.as_ref().expect("mounted before sync"));
         }
         let snapshot = self.bridge.current_snapshot()?;
         self.project_snapshot(world, snapshot)?;
-        Ok(self.last.as_ref().expect("just projected"))
+        self.last
+            .as_ref()
+            .ok_or_else(|| GraphemeUiError::Usage("snapshot was not projected".into()))
+    }
+
+    /// Catalog document this surface compiles reloads with.
+    pub(crate) fn catalog(&self) -> &str {
+        &self.catalog
+    }
+
+    /// Move a checked-out session back to the worker.
+    pub(crate) fn ensure_session(&mut self) -> Result<(), GraphemeUiError> {
+        self.bridge.ensure_checked_in()
+    }
+
+    /// Record drained jobs so a guest can put them on the action log.
+    pub(crate) fn set_trace_jobs(&mut self, on: bool) {
+        self.trace_jobs = on;
+        if on {
+            self.traced_jobs.clear();
+        }
+    }
+
+    pub(crate) fn take_traced_jobs(&mut self) -> Vec<(String, Option<JsonValue>)> {
+        std::mem::take(&mut self.traced_jobs)
+    }
+
+    /// Install a per-action veto for the next drains. `None` clears it.
+    pub(crate) fn set_before_job(&mut self, check: Option<BeforeJob>) {
+        self.before_job = check;
+    }
+
+    pub(crate) fn take_job_denials(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.job_denials)
+    }
+
+    /// Swap in `artifact` and re-project, honoring the snapshot gate.
+    ///
+    /// A gate rejection leaves the previously projected tree in place.
+    pub(crate) fn reload_artifact(
+        &mut self,
+        world: &mut World,
+        artifact: grapheme_artifact::ArtifactEnvelope,
+    ) -> Result<(), GraphemeUiError> {
+        self.session().reload(artifact)?;
+        match self.sync(world) {
+            Ok(_) => Ok(()),
+            Err(GraphemeUiError::Usage(message)) if message.contains("not projected") => Ok(()),
+            Err(err) => Err(err),
+        }
     }
 
     /// Projected nodes currently in the world (sorted by key).
@@ -350,7 +432,15 @@ impl GraphemeSurface {
     ) -> Result<Vec<StoreCommit>, GraphemeUiError> {
         self.bridge.ensure_checked_in()?;
         self.bridge.prepare_frame();
+        self.job_denials.clear();
         for (id, payload) in self.collect_jobs(world) {
+            if let Some(denial) = self.deny_job(&id) {
+                self.job_denials.push(denial);
+                continue;
+            }
+            if self.trace_jobs {
+                self.traced_jobs.push((id.clone(), payload.clone()));
+            }
             self.bridge.enqueue(id, payload);
         }
         let mut commits = Vec::new();
@@ -400,7 +490,20 @@ impl GraphemeSurface {
         self.projection.preset_command(key, token);
     }
 
-    fn collect_jobs(&self, world: &mut World) -> Vec<(String, Option<JsonValue>)> {
+    fn deny_job(&self, id: &str) -> Option<(String, String)> {
+        let check = self.before_job.as_ref()?;
+        let action = self
+            .actions()
+            .iter()
+            .find(|action| action.id == id)?
+            .clone();
+        match check(&action) {
+            Ok(()) => None,
+            Err(message) => Some((action.target, message)),
+        }
+    }
+
+    fn collect_jobs(&mut self, world: &mut World) -> Vec<(String, Option<JsonValue>)> {
         let routed = self.registry.drain_events(world);
         let mut changes = Vec::new();
         let mut clicks = Vec::new();
@@ -509,6 +612,16 @@ impl GraphemeSurface {
             return Err(GraphemeUiError::Unsupported(
                 "app snapshot tree was not evaluated".into(),
             ));
+        }
+        if let Some(gate) = self.gate.clone() {
+            let eval_time = self.bridge.last_eval_time();
+            if let Err(diagnostic) = gate(&snapshot, eval_time) {
+                // Keep the last accepted tree. On the first eval there is no
+                // tree yet, so the overlay is the only thing under the root.
+                self.show_overlay(world, &diagnostic);
+                return Ok(());
+            }
+            self.clear_overlay(world);
         }
         project::project_tree(
             world,
