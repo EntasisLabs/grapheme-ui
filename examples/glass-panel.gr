@@ -1,0 +1,29 @@
+// Glass card with a controlled switch and slider.
+// `value: $on` / `value: $level` show the store. `on change` asks for the next
+// value; the widget does not write the store itself. The next projection does.
+state Panel {
+  on: Bool = false
+  level: Float = 40.0
+}
+
+mutation SetOn($value: Bool) on Panel {
+  apply { on: $value }
+}
+
+mutation SetLevel($value: Float) on Panel {
+  apply { level: $value }
+}
+
+view PanelView on Panel {
+  Column {
+    card: Card(title: "Glass", surface: "glass", elevation: 12.0) {
+      power: Switch(label: "Power", value: $on) { on change: SetOn }
+      level: Slider(label: "Level", value: $level, min: 0.0, max: 100.0) { on change: SetLevel }
+    }
+  }
+}
+
+glyph PanelApp on Panel {
+  expose SetOn, SetLevel
+  PanelView
+}

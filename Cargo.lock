@@ -1164,6 +1164,7 @@ dependencies = [
  "rndr_core",
  "rndr_render",
  "rndr_ui",
+ "rndr_view",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -2648,9 +2649,8 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "rndr"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "afe7553d7a07ba7c6b522d4d9d12becf3dd480e2ec94cf29ee7db8fe4739ce73"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
 dependencies = [
  "rndr_core",
  "rndr_paint",
@@ -2660,9 +2660,8 @@ dependencies = [
 
 [[package]]
 name = "rndr_core"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "783414a02cec92ec3f8a3c4cf8829dc67fcccd430315afbec5962ae6e082d7be"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
 dependencies = [
  "pulldown-cmark",
  "unicode-segmentation",
@@ -2671,9 +2670,8 @@ dependencies = [
 
 [[package]]
 name = "rndr_paint"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "067f74e483f4d7f0b9430890be5cd9c03d722584ae31a2684fcd2ab3f3a869a1"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
 dependencies = [
  "lyon",
  "rndr_core",
@@ -2681,9 +2679,8 @@ dependencies = [
 
 [[package]]
 name = "rndr_render"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44ea1cb7d6e2ea6f01684a50d30bb58c631af98983ed8ac7d3e739c97194397b"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2722,21 +2719,29 @@ dependencies = [
 
 [[package]]
 name = "rndr_std"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49987c37a3d45f8025bf8a20d54d4fc2700a8f0a3eb8fc0cc14fd8c951f43907"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
 dependencies = [
  "rndr_core",
 ]
 
 [[package]]
 name = "rndr_ui"
-version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd75b3bc3f3884760103bb81f43a439a9d1b11f87a2ad8524a2f7fcb5d9d43cf"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
 dependencies = [
  "rndr_core",
  "unicode-normalization",
+]
+
+[[package]]
+name = "rndr_view"
+version = "0.9.0"
+source = "git+https://github.com/EntasisLabs/rndr?rev=b1639338507decfb74d91e3cdfda6e47d0d7e50c#b1639338507decfb74d91e3cdfda6e47d0d7e50c"
+dependencies = [
+ "rndr_core",
+ "rndr_ui",
+ "serde_json",
 ]
 
 [[package]]

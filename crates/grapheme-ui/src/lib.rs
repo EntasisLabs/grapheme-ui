@@ -28,8 +28,11 @@
 //! [`GraphemeSurface`] mounts a UI glyph (`glyph Name on Store { … }`) under
 //! an rndr parent entity, projects View IR into `Column`/`Row`/`Text`/`Button`/
 //! `TextField` widgets, and routes activations back through
-//! [`grapheme_sdk::GraphemeStoreSession::invoke_action`]. Button clicks pass
-//! no payload. A `TextField` `change` passes `{ "value": <text> }`.
+//! [`grapheme_sdk::GraphemeStoreSession::invoke_action`]. Widget events are
+//! routed by entity through [`rndr_view::EventRoute`]: a button `click` passes
+//! no payload, and `Switch`, `Checkbox`, `Slider`, and `TextField` `change`
+//! events pass `{ "value": ... }`. [`rndr_ui::controls::HostIntent::Command`]
+//! tokens remain as a deprecated compatibility shim.
 
 #![deny(missing_docs)]
 
@@ -39,8 +42,10 @@ mod catalog;
 pub mod desktop;
 mod engine;
 mod error;
+mod eval_view;
 mod load;
 mod project;
+mod registry;
 mod style;
 mod surface;
 pub mod testing;
@@ -52,6 +57,7 @@ pub use engine::{
 };
 pub use error::GraphemeUiError;
 pub use load::{Diagnostic, LoadError, LoadedProgram, format_diagnostic, load_path, load_str};
+pub use rndr_view::{AdapterSet, ElementAdapter};
 pub use surface::{
     DrainStatus, ERROR_OVERLAY_KEY, GraphemeNode, GraphemeSurface, ProjectedNode, drain_installed,
     install, with_driven_surface,

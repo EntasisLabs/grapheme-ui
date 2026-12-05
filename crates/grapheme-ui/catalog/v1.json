@@ -28,16 +28,20 @@
       "role": "text",
       "content": true,
       "children": false,
-      "props": [{ "name": "content", "type": "Text" }],
+      "props": [
+        { "name": "content", "type": "Text" },
+        { "name": "role", "type": "String" }
+      ],
       "events": []
     },
     {
       "name": "Button",
       "role": "button",
       "content": false,
-      "children": true,
+      "children": false,
       "props": [
         { "name": "label", "type": "String" },
+        { "name": "variant", "type": "String" },
         { "name": "enabled", "type": "Bool" }
       ],
       "events": [{ "name": "click", "payload": [] }]

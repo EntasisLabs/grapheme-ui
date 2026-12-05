@@ -11,14 +11,16 @@ use crate::bridge::{SessionBridge, WorkerEvent};
 use crate::engine::SurfaceBuilder;
 use crate::load::{Diagnostic, format_diagnostic};
 use rndr_core::{
-    App, Color, Entity, Label, Layout, Schedule, Semantics, Size, TextChanged, World, despawn,
-    events, set_parent, take_action_intents_matching,
+    App, Color, Entity, Label, Layout, Schedule, Semantics, Size, World, despawn, set_parent,
+    take_action_intents_matching,
 };
 use rndr_ui::controls::host_intent;
-use serde_json::{Value as JsonValue, json};
+use rndr_view::{PayloadValue, RoutedEvent};
+use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use crate::error::GraphemeUiError;
 use crate::project::{self, Projection};
+use crate::registry::{self, AdapterRegistry};
 
 /// Marker + identity for a projected View IR node.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +65,8 @@ pub struct GraphemeSurface {
     ir_export: Option<JsonValue>,
     /// Catalog document used to compile this surface, including reloads.
     catalog: String,
+    /// Adapters that project the evaluated tree and drain its events.
+    registry: AdapterRegistry,
     /// Banner shown over the last good tree when a reload fails to compile.
     overlay: Option<Entity>,
 }
@@ -98,6 +102,7 @@ impl SurfaceBuilder {
         glyph: Option<&str>,
     ) -> Result<GraphemeSurface, GraphemeUiError> {
         let catalog = self.catalog_document();
+        let registry = self.adapters().clone();
         let engine = self.engine()?;
         let mut session = engine.store_session(source)?;
         // The projector reads `snapshot.tree`. Building the JSON export here
@@ -119,6 +124,7 @@ impl SurfaceBuilder {
             last: None,
             ir_export: None,
             catalog,
+            registry,
             overlay: None,
         };
         surface.project_snapshot(world, snapshot)?;
@@ -276,11 +282,20 @@ impl GraphemeSurface {
             .ok_or_else(|| GraphemeUiError::Usage(format!("invoke produced no commit for '{id}'")))
     }
 
-    /// Drain rndr action intents owned by this surface.
+    /// Drain rndr events owned by this surface.
     ///
-    /// `TextChanged` events on projected text fields run first, each with
-    /// payload `{ "value": <text> }`. Button command intents follow, with no
-    /// payload. Each successful invoke is synced before the next id runs. A later id
+    /// Each registered [`rndr_view::EventRoute`] is read: `SwitchChanged`,
+    /// checkbox `SelectionChange`, `SliderChange`, and button `ActionIntent`
+    /// clicks. The widget entity selects the bound action. The route's payload
+    /// is the `invoke_action` payload (`{ "value": ... }` for a change, none
+    /// for a click). `TextChanged` on a projected text field is the same path.
+    ///
+    /// [`HostIntent::Command`] tokens are a deprecated compatibility shim.
+    /// A click already claimed by the entity route is not invoked again. A
+    /// token that no route claimed is still resolved, so a host that matches
+    /// tokens keeps working until the built-ins finish migrating.
+    ///
+    /// Each successful invoke is synced before the next id runs. A later id
     /// can go stale when an earlier invoke rebinds that action (its epoch
     /// moved). Syncing first keeps the widget tree and the command map on the
     /// store, so a click after this error uses the new id. The same outcome
@@ -343,23 +358,53 @@ impl GraphemeSurface {
         record_drain(world, commits, outcome.err())
     }
 
+    /// Store a [`rndr_ui::controls::HostIntent::Command`] token for the button
+    /// at `key`.
+    ///
+    /// Clicks are routed by the button entity. This token is a compatibility
+    /// shim for hosts that still read `host_intent`.
+    #[deprecated(
+        note = "button clicks route by entity through EventRoute; HostIntent::Command tokens are a compatibility shim until built-in buttons migrate"
+    )]
+    pub fn set_command(&mut self, key: &str, token: u64) {
+        self.projection.preset_command(key, token);
+    }
+
     fn collect_jobs(&self, world: &mut World) -> Vec<(String, Option<JsonValue>)> {
+        let routed = self.registry.drain_events(world);
+        let mut changes = Vec::new();
+        let mut clicks = Vec::new();
+        for event in routed {
+            if event.event == "click" {
+                clicks.push(event);
+            } else {
+                changes.push(event);
+            }
+        }
+        let mut jobs = Vec::new();
+        let mut claimed_clicks = HashMap::<Entity, ()>::new();
+        for event in changes.into_iter().chain(clicks) {
+            if let Some(id) = self.projection.action_for(event.entity, event.event) {
+                if event.event == "click" {
+                    claimed_clicks.insert(event.entity, ());
+                }
+                jobs.push((id, payload_json(&event)));
+            }
+        }
         let owned: HashMap<Entity, ()> = self
             .projection
             .entities
             .values()
-            .map(|&e| (e, ()))
+            .map(|&entity| (entity, ()))
             .collect();
         let requests = take_action_intents_matching(world, |w, intent| {
             owned.contains_key(&intent.entity) && host_intent(w, intent).is_some()
         });
-        let mut jobs = Vec::new();
-        for event in events::<TextChanged>(world) {
-            if let Some(id) = self.projection.text_changes.get(&event.entity) {
-                jobs.push((id.clone(), Some(json!({ "value": event.text }))));
-            }
-        }
         for request in &requests {
+            if claimed_clicks.contains_key(&request.entity) {
+                continue;
+            }
+            // Deprecated shim: a command token no entity route claimed.
             if let Some(id) = project::resolve_command(world, &self.projection, request) {
                 jobs.push((id, None));
             }
@@ -441,6 +486,7 @@ impl GraphemeSurface {
             &snapshot.tree,
             &snapshot.actions,
             &mut self.projection,
+            &self.registry,
         )?;
         self.last = Some(snapshot);
         Ok(())
@@ -566,10 +612,27 @@ fn restore_driven(world: &mut World, surface: GraphemeSurface) {
     }
 }
 
+fn payload_json(event: &RoutedEvent) -> Option<JsonValue> {
+    if event.payload.is_empty() {
+        return None;
+    }
+    let mut map = JsonMap::new();
+    for field in &event.payload {
+        let value = match &field.value {
+            PayloadValue::String(value) => JsonValue::String(value.clone()),
+            PayloadValue::Int(value) => JsonValue::from(*value),
+            PayloadValue::Float(value) => JsonValue::from(*value),
+            PayloadValue::Bool(value) => JsonValue::from(*value),
+        };
+        map.insert(field.name.to_string(), value);
+    }
+    Some(JsonValue::Object(map))
+}
+
 fn diagnostic_from_sdk(err: &GraphemeSdkError, path: Option<&Path>) -> Diagnostic {
     let span = err.diagnostics().into_iter().find_map(|diag| diag.span);
     Diagnostic {
-        message: err.to_string(),
+        message: registry::clarify_catalog_diagnostic(&err.to_string()),
         file: path.map(|path| path.display().to_string()),
         line: span.as_ref().map(|span| span.line),
         column: span.map(|span| span.column),

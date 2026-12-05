@@ -22,7 +22,7 @@ desktop = [
     "rndr_render/parley",
     "rndr_render/accesskit",
 ]
-# Offscreen PNG capture for golden tests. Uses rndr 0.8 `observe` and the
+# Offscreen PNG capture for golden tests. Uses rndr `observe` and the
 # builtin text engine (no Parley), so pixels stay on the software adapter
 # instead of the desktop font backend. Default tests do not enable this.
 capture = ["dep:rndr_render", "rndr_render/observe", "dep:png"]
@@ -32,6 +32,7 @@ grapheme-sdk = { workspace = true }
 grapheme-runtime = { workspace = true }
 rndr_core = { workspace = true }
 rndr_ui = { workspace = true }
+rndr_view = { workspace = true }
 rndr = { workspace = true, optional = true, default-features = false }
 rndr_render = { workspace = true, optional = true, default-features = false }
 png = { version = "0.18", optional = true }
@@ -42,3 +43,4 @@ notify = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+rndr_view = { workspace = true }
