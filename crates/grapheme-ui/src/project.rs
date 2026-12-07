@@ -344,9 +344,45 @@ impl Walk<'_> {
                 if kind == "Stack" {
                     style::pin_overlay(world, &order);
                 }
+                if kind == "Column" || kind == "Row" {
+                    let authored = style::read(self.tree, node.prop(self.tree, "style"))?;
+                    fill_for_children(world, mounted.root, &order, authored.sizes());
+                }
             }
         }
         Ok(mounted.root)
+    }
+}
+
+/// A hugging Column or Row measures a `Fill` child as 0, so a Card inside a
+/// plain Column would lay out 0 wide. Let the group fill on each axis where a
+/// child fills, unless `style` set that axis.
+fn fill_for_children(
+    world: &mut World,
+    group: Entity,
+    children: &[Entity],
+    authored: (bool, bool),
+) {
+    let Some(mut layout) = world.get::<Layout>(group).copied() else {
+        return;
+    };
+    let fills = |pick: fn(&Layout) -> Size| {
+        children.iter().any(|child| {
+            world
+                .get::<Layout>(*child)
+                .is_some_and(|l| pick(l) == Size::Fill)
+        })
+    };
+    let width = !authored.0 && layout.width == Size::Hug && fills(|l| l.width);
+    let height = !authored.1 && layout.height == Size::Hug && fills(|l| l.height);
+    if width {
+        layout.width = Size::Fill;
+    }
+    if height {
+        layout.height = Size::Fill;
+    }
+    if width || height {
+        world.insert(group, layout);
     }
 }
 

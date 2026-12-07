@@ -130,6 +130,23 @@ fn the_shell_runs_rndr_view_elements_with_no_catalog_flag() {
 }
 
 #[test]
+fn the_glass_card_fills_its_column_instead_of_laying_out_zero_wide() {
+    let mut ui =
+        Harness::mount_shell(Shell::new(), PANEL, Some(Path::new("glass-panel.gr")), None).unwrap();
+    let rects = ui.rects().unwrap();
+    let width = |suffix: &str| {
+        rects
+            .iter()
+            .find(|r| r.key.ends_with(suffix))
+            .unwrap_or_else(|| panic!("{suffix} missing from {rects:?}"))
+            .w
+    };
+    assert!(width("PanelView") > 200.0, "{rects:?}");
+    assert!(width("/card") > 200.0, "{rects:?}");
+    assert!(width("/level") > 100.0, "{rects:?}");
+}
+
+#[test]
 fn a_broken_dev_save_keeps_the_last_good_tree_and_overlays_the_report() {
     let file = Path::new("app.gr");
     let mut ui = Harness::mount_shell(Shell::new(), COUNTER, Some(file), None).unwrap();

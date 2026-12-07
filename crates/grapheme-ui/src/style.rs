@@ -99,6 +99,11 @@ pub(crate) struct Style {
 }
 
 impl Style {
+    /// Whether `style { width }` / `style { height }` was authored.
+    pub(crate) fn sizes(&self) -> (bool, bool) {
+        (self.width.is_some(), self.height.is_some())
+    }
+
     fn paints_button(&self) -> bool {
         !self.paint.is_empty()
             || self.hover.is_some()
