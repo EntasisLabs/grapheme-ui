@@ -1086,7 +1086,7 @@ dependencies = [
 [[package]]
 name = "grapheme-artifact"
 version = "0.5.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=d9aa30c5d53f1f292846692f929a4320b54e6612#d9aa30c5d53f1f292846692f929a4320b54e6612"
+source = "git+https://github.com/EntasisLabs/grapheme?rev=e994b454f3610f5b244441ce07b80186258876fb#e994b454f3610f5b244441ce07b80186258876fb"
 dependencies = [
  "hex",
  "serde",
@@ -1098,7 +1098,7 @@ dependencies = [
 [[package]]
 name = "grapheme-compiler"
 version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=d9aa30c5d53f1f292846692f929a4320b54e6612#d9aa30c5d53f1f292846692f929a4320b54e6612"
+source = "git+https://github.com/EntasisLabs/grapheme?rev=e994b454f3610f5b244441ce07b80186258876fb#e994b454f3610f5b244441ce07b80186258876fb"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1112,7 +1112,7 @@ dependencies = [
 [[package]]
 name = "grapheme-runtime"
 version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=d9aa30c5d53f1f292846692f929a4320b54e6612#d9aa30c5d53f1f292846692f929a4320b54e6612"
+source = "git+https://github.com/EntasisLabs/grapheme?rev=e994b454f3610f5b244441ce07b80186258876fb#e994b454f3610f5b244441ce07b80186258876fb"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1126,7 +1126,7 @@ dependencies = [
 [[package]]
 name = "grapheme-sdk"
 version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=d9aa30c5d53f1f292846692f929a4320b54e6612#d9aa30c5d53f1f292846692f929a4320b54e6612"
+source = "git+https://github.com/EntasisLabs/grapheme?rev=e994b454f3610f5b244441ce07b80186258876fb#e994b454f3610f5b244441ce07b80186258876fb"
 dependencies = [
  "grapheme-artifact",
  "grapheme-compiler",
@@ -1142,12 +1142,12 @@ dependencies = [
 [[package]]
 name = "grapheme-signatures"
 version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=d9aa30c5d53f1f292846692f929a4320b54e6612#d9aa30c5d53f1f292846692f929a4320b54e6612"
+source = "git+https://github.com/EntasisLabs/grapheme?rev=e994b454f3610f5b244441ce07b80186258876fb#e994b454f3610f5b244441ce07b80186258876fb"
 
 [[package]]
 name = "grapheme-stdlib"
 version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=d9aa30c5d53f1f292846692f929a4320b54e6612#d9aa30c5d53f1f292846692f929a4320b54e6612"
+source = "git+https://github.com/EntasisLabs/grapheme?rev=e994b454f3610f5b244441ce07b80186258876fb#e994b454f3610f5b244441ce07b80186258876fb"
 dependencies = [
  "serde_json",
 ]

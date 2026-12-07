@@ -58,7 +58,7 @@ The manifest intersects the host catalog (`SurfaceBuilder` adapters, default `gr
 
 `GuestManifest::default` is the standalone preset (host catalog, all ops, all fields, theme roles, no host I/O). `GuestManifest::locked` / `deny_all` is the preset for an agent-written script in a third-party app: nothing is granted until a `grant_*` helper allows it, including theme roles. `ThemeGrant::Set` stays refused. No current Grapheme syntax writes `UiTheme`.
 
-A reload whose first eval misses a budget rolls the session back to the previous program and tree. `ReloadReport::rolled_back` says so, and the diagnostic names the budget.
+A reload whose first eval misses a budget rolls the session back to the previous program, its tree and its field values (a `StoreCheckpoint` taken before the reload, so retyped and transient fields are not reset). `ReloadReport::rolled_back` says so, and the diagnostic names the budget.
 
 Derived edges (an op legal only from a proven lifecycle state) are not in the language. The runtime already rejects a transition that is not in the field's state machine, and that failure is `GuestCode::WrongState`. `DerivedEdges` is the host extension point. No syntax was added.
 

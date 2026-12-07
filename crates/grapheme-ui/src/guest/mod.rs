@@ -1074,12 +1074,13 @@ impl GuestHandle {
             self.show_all(world, &static_diags);
             return kept(static_diags);
         }
+        let checkpoint = self.surface.session().checkpoint();
         self.arm_fuel();
-        match self.surface.reload_artifact(world, artifact.clone()) {
+        match self.surface.reload_artifact(world, artifact.clone(), None) {
             Ok(()) => {
                 let notes = self.take_notes();
                 if notes.iter().any(|note| note.code == GuestCode::Budget) {
-                    return self.rollback_reload(world, notes, file_ref);
+                    return self.rollback_reload(world, notes, file_ref, &checkpoint);
                 }
                 self.program = artifact;
                 self.last_notes = notes.clone();
@@ -1093,7 +1094,7 @@ impl GuestHandle {
                 let mut notes = self.take_notes();
                 self.explain(&err, &mut notes);
                 if notes.iter().any(|note| note.code == GuestCode::Budget) {
-                    return self.rollback_reload(world, notes, file_ref);
+                    return self.rollback_reload(world, notes, file_ref, &checkpoint);
                 }
                 self.last_notes = notes.clone();
                 kept(notes)
@@ -1107,10 +1108,14 @@ impl GuestHandle {
         world: &mut rndr_core::World,
         mut notes: Vec<GuestDiagnostic>,
         file: Option<&str>,
+        checkpoint: &grapheme_runtime::StoreCheckpoint,
     ) -> ReloadReport {
         let previous = self.program.clone();
         self.arm_fuel();
-        match self.surface.reload_artifact(world, previous) {
+        match self
+            .surface
+            .reload_artifact(world, previous, Some(checkpoint))
+        {
             Ok(()) => {
                 notes.extend(self.take_notes());
                 let why = notes
@@ -1123,7 +1128,7 @@ impl GuestHandle {
                     GuestCode::Budget,
                     GuestSeverity::Nudge,
                     format!(
-                        "reload rolled back: {why}. the previous program and its tree are restored"
+                        "reload rolled back: {why}. the previous program, its tree and its field values are restored"
                     ),
                     Some(
                         "the new program's first eval missed a budget, so the session was put back"
