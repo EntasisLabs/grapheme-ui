@@ -147,6 +147,36 @@ fn the_glass_card_fills_its_column_instead_of_laying_out_zero_wide() {
 }
 
 #[test]
+fn a_spacer_in_a_card_column_does_not_hide_its_neighbours() {
+    let source = PANEL
+        .replace(
+            r#"level: Slider(label: "Level", value: $level, min: 0.0, max: 100.0) { on change: SetLevel }"#,
+            r#"stack: Column { go: Button(label: "Go") { on click: Go } Spacer() }"#,
+        )
+        .replace(
+            "view PanelView",
+            "mutation Go on Panel {\n  apply { on: true }\n}\n\nview PanelView",
+        );
+    let mut ui = Harness::mount_shell(
+        Shell::new(),
+        &source,
+        Some(Path::new("glass-panel.gr")),
+        None,
+    )
+    .unwrap();
+    let rects = ui.rects().unwrap();
+    let height = |suffix: &str| {
+        rects
+            .iter()
+            .find(|r| r.key.ends_with(suffix))
+            .unwrap_or_else(|| panic!("{suffix} missing from {rects:?}"))
+            .h
+    };
+    assert!(height("/go") > 0.0, "{rects:?}");
+    assert!(height("/stack") >= height("/go"), "{rects:?}");
+}
+
+#[test]
 fn a_broken_dev_save_keeps_the_last_good_tree_and_overlays_the_report() {
     let file = Path::new("app.gr");
     let mut ui = Harness::mount_shell(Shell::new(), COUNTER, Some(file), None).unwrap();

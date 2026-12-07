@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A `Fill` child no longer collapses a plain `Column` or `Row`.** A group without `style { width }` (or `height`) fills that axis when one of its children fills it. Before, it hugged and measured the child as 0, so a `Card` inside a `Column` laid out 0 wide and `examples/glass-panel.gr` opened blank.
+- **A `Fill` child no longer collapses a plain `Column` or `Row`.** A group without `style { width }` (or `height`) fills that axis when every child fills it. A child with its own size (a `Button` beside a `Spacer`) keeps it hugging. Before, it hugged and measured the child as 0, so a `Card` inside a `Column` laid out 0 wide and `examples/glass-panel.gr` opened blank.
 
 ## [0.3.1] - 2026-11-27
 

@@ -354,9 +354,11 @@ impl Walk<'_> {
     }
 }
 
-/// A hugging Column or Row measures a `Fill` child as 0, so a Card inside a
-/// plain Column would lay out 0 wide. Let the group fill on each axis where a
-/// child fills, unless `style` set that axis.
+/// A hugging Column or Row measures a `Fill` child as 0, so a Card alone in a
+/// plain Column would lay out 0 wide. Let the group fill an axis when every
+/// child fills it, unless `style` set that axis. A child with a size of its own
+/// (a Button beside a Spacer) keeps the group hugging, so a hugging parent such
+/// as a Card still measures it.
 fn fill_for_children(
     world: &mut World,
     group: Entity,
@@ -367,11 +369,12 @@ fn fill_for_children(
         return;
     };
     let fills = |pick: fn(&Layout) -> Size| {
-        children.iter().any(|child| {
-            world
-                .get::<Layout>(*child)
-                .is_some_and(|l| pick(l) == Size::Fill)
-        })
+        !children.is_empty()
+            && children.iter().all(|child| {
+                world
+                    .get::<Layout>(*child)
+                    .is_some_and(|l| pick(l) == Size::Fill)
+            })
     };
     let width = !authored.0 && layout.width == Size::Hug && fills(|l| l.width);
     let height = !authored.1 && layout.height == Size::Hug && fills(|l| l.height);
