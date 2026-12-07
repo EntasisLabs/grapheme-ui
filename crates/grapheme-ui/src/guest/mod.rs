@@ -953,9 +953,16 @@ impl GuestHandle {
         world: &mut rndr_core::World,
     ) -> Result<Vec<StoreCommit>, GuestError> {
         self.begin();
-        self.arm_fuel();
-        let store = self.store_name();
-        let mut state = self.store_json(&store);
+        // Touching the session while a task runs would check it out and
+        // block this frame until the task ends. Fuel armed before the task
+        // still applies; the last store state stands in for a fresh read.
+        let mut state = if self.surface.has_work() {
+            Some(lock(&self.live.edge_state).clone()).filter(|state| !state.is_null())
+        } else {
+            self.arm_fuel();
+            let store = self.store_name();
+            self.store_json(&store)
+        };
         if let Some(state) = &state {
             *lock(&self.live.edge_state) = state.clone();
         }
@@ -983,6 +990,9 @@ impl GuestHandle {
                 .map(|action| args_of(action, payload.as_ref()))
                 .unwrap_or(JsonValue::Null);
             self.push_record(name, args, &mut state, commit);
+        }
+        if let Some(state) = &state {
+            *lock(&self.live.edge_state) = state.clone();
         }
         let mut notes = self.take_notes();
         for (op, message) in &denials {
