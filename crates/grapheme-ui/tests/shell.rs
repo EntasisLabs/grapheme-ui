@@ -413,3 +413,83 @@ fn a_click_during_a_task_is_checked_against_the_state_after_it() {
     }
     assert_eq!(*calls.lock().unwrap(), 1, "the second Go ran from ready");
 }
+
+struct CountWakes(std::sync::atomic::AtomicUsize);
+
+impl rndr_core::Wake for CountWakes {
+    fn wake(&self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_task_wakes_the_window_and_waiting_for_a_frame_is_not_eval_time() {
+    let wakes = Arc::new(CountWakes(Default::default()));
+    let mut app = rndr_core::App::new();
+    app.set_wake(wakes.clone());
+    grapheme_ui::install(&mut app);
+    let parent = app.world_mut().spawn((Layout {
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::column()
+    },));
+    let shell = Shell::new().manifest(GuestManifest {
+        budgets: Budgets {
+            eval_time: Duration::from_millis(150),
+            ..Budgets::default()
+        },
+        ..GuestManifest::default()
+    });
+    let guest = shell
+        .mount(app.world_mut(), parent, GATED, None, Some("App"))
+        .unwrap();
+    let root = guest.root();
+    guest.drive(&mut app).unwrap();
+    app.update();
+
+    let go = with_guest(app.world_mut(), root, |guest, world| {
+        guest
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/go"))
+            .unwrap()
+            .entity
+    })
+    .unwrap();
+    let rect = app.world().get::<Rect>(go).copied().unwrap();
+    let at = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    let before = wakes.0.load(std::sync::atomic::Ordering::SeqCst);
+    press(&mut app, at, true);
+    app.update();
+    press(&mut app, at, false);
+    app.update();
+
+    // No input arrives. Each worker event must ask for the frame that drains it.
+    let mut seen = before;
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(200));
+        let now = wakes.0.load(std::sync::atomic::Ordering::SeqCst);
+        if now == seen {
+            break;
+        }
+        seen = now;
+        app.update();
+    }
+    assert!(seen > before, "the worker never woke the window");
+    for _ in 0..3 {
+        app.update();
+    }
+    let ir = with_guest(app.world_mut(), root, |guest, _| {
+        format!("{:?}", guest.snapshot().unwrap())
+    })
+    .unwrap();
+    assert!(ir.contains("old ready"), "{ir}");
+    let missed: Vec<String> = app
+        .world()
+        .query::<rndr_core::Semantics>()
+        .into_iter()
+        .filter_map(|(_, semantics)| semantics.name.clone())
+        .filter(|name| name.contains("eval_time"))
+        .collect();
+    assert!(missed.is_empty(), "{missed:?}");
+}

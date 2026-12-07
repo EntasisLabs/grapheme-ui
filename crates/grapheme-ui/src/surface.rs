@@ -199,6 +199,11 @@ impl GraphemeSurface {
     }
 
     /// True while a store action is running on the worker or queued behind one.
+    /// Wake the window whenever the session worker sends a step or a result.
+    pub(crate) fn set_wake(&self, wake: std::sync::Arc<dyn rndr_core::Wake>) {
+        self.bridge.set_wake(wake);
+    }
+
     pub(crate) fn has_work(&self) -> bool {
         self.bridge.has_work()
     }
@@ -690,6 +695,7 @@ impl GraphemeSurface {
                 "one GraphemeSurface per world; a surface is already parked".into(),
             ));
         }
+        self.set_wake(rndr_core::frame_wake(app.world()));
         app.world_mut().insert_local(InstalledSurface(Some(self)));
         app.world_mut().insert_resource(DrainStatus::default());
         app.add_system(Schedule::Update, drain_installed);

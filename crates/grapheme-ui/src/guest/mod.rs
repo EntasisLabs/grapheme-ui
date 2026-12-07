@@ -1187,6 +1187,7 @@ impl GuestHandle {
     /// This does not use [`GraphemeSurface::drive`](crate::GraphemeSurface::drive),
     /// which is still one surface per world. Several guests in one app each call this.
     pub fn drive(self, app: &mut rndr_core::App) -> Result<(), GuestError> {
+        self.surface.set_wake(rndr_core::frame_wake(app.world()));
         if !app.world().has_local::<ParkedGuests>() {
             app.world_mut().insert_local(ParkedGuests(Vec::new()));
             app.add_system(rndr_core::Schedule::Update, drain_guests);
