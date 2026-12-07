@@ -458,7 +458,12 @@ fn a_task_wakes_the_window_and_waiting_for_a_frame_is_not_eval_time() {
     .unwrap();
     let rect = app.world().get::<Rect>(go).copied().unwrap();
     let at = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    let idle = wakes.0.load(std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..5 {
+        app.update();
+    }
     let before = wakes.0.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(before, idle, "idle frames woke the window");
     press(&mut app, at, true);
     app.update();
     press(&mut app, at, false);

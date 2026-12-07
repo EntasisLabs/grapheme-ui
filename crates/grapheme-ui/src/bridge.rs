@@ -94,8 +94,10 @@ pub(crate) struct SessionBridge {
 
 type WakeCell = Arc<Mutex<Arc<dyn Wake>>>;
 
-/// Worker side of the event channel. Every event also wakes the window, so a
-/// step or a finished task is drained without waiting for input.
+/// Worker side of the event channel. A step or a finished invoke also wakes
+/// the window, so it is drained without waiting for input. Replies the UI is
+/// already blocked on (snapshot, checkout) do not wake, or an idle window
+/// would schedule a frame for every frame.
 #[derive(Clone)]
 struct Outbox {
     events: Sender<Event>,
@@ -104,8 +106,9 @@ struct Outbox {
 
 impl Outbox {
     fn send(&self, event: Event) -> bool {
+        let wakes = matches!(event, Event::Step { .. } | Event::Finished(_));
         let sent = self.events.send(event).is_ok();
-        if sent {
+        if sent && wakes {
             let wake = Arc::clone(&self.wake.lock().unwrap_or_else(|err| err.into_inner()));
             wake.wake();
         }
