@@ -1,13 +1,14 @@
 //! The standalone shell: guest-path mount, default manifest, dev reload.
 
 use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use grapheme_ui::guest::{Budgets, CapabilityGrant, GuestCode, GuestManifest};
+use grapheme_ui::guest::{Budgets, CapabilityGrant, GuestCode, GuestManifest, with_guest};
 use grapheme_ui::shell::Shell;
 use grapheme_ui::testing::Harness;
 use grapheme_ui::{ERROR_OVERLAY_KEY, PolicyGuard, SurfaceBuilder};
-use rndr_core::send;
+use rndr_core::{Input, Layout, PointerButton, Rect, Size, send};
 use rndr_ui::SwitchChanged;
 use rndr_ui::inputs::SliderChange;
 
@@ -234,4 +235,100 @@ fn a_task_through_the_shell_reaches_its_final_tree() {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("feed stuck: {}", ui.ir().unwrap());
+}
+
+const GATED: &str = r#"
+state S { status: String = "idle" }
+task Go on S {
+  apply { status: "pending" }
+  core.value(value: 1)
+  apply { status: "ready" }
+}
+view V on S {
+  Column {
+    label: Text("old {$status}")
+    go: Button(label: "Go") { on click: Go }
+  }
+}
+glyph App on S { V }
+"#;
+
+fn press(app: &mut rndr_core::App, at: [f32; 2], down: bool) {
+    let pointer = &mut app.world_mut().resource_mut::<Input>().unwrap().pointer;
+    pointer.position = at;
+    pointer.press_at = Some(at);
+    pointer.button = PointerButton::Left;
+    pointer.pressed = down;
+    pointer.down = down;
+    pointer.released = !down;
+}
+
+#[test]
+fn a_save_that_waits_out_a_task_keeps_the_new_view() {
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let wait = Arc::clone(&gate);
+    let builder = SurfaceBuilder::new().capability_interceptor(move |call| {
+        if call.op != "value" {
+            return None;
+        }
+        let (open, cv) = &*wait;
+        let mut open = open.lock().unwrap();
+        while !*open {
+            open = cv.wait(open).unwrap();
+        }
+        Some(Ok(serde_json::json!(1)))
+    });
+    let mut app = rndr_core::App::new();
+    grapheme_ui::install(&mut app);
+    let parent = app.world_mut().spawn((Layout {
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::column()
+    },));
+    let guest = Shell::with_builder(builder)
+        .mount(app.world_mut(), parent, GATED, None, Some("App"))
+        .unwrap();
+    let root = guest.root();
+    guest.drive(&mut app).unwrap();
+    app.update();
+
+    let go = with_guest(app.world_mut(), root, |guest, world| {
+        guest
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/go"))
+            .unwrap()
+            .entity
+    })
+    .unwrap();
+    let rect = app.world().get::<Rect>(go).copied().unwrap();
+    let at = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    press(&mut app, at, true);
+    app.update();
+    press(&mut app, at, false);
+    app.update();
+    app.update();
+
+    let opener = Arc::clone(&gate);
+    let open = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        let (open, cv) = &*opener;
+        *open.lock().unwrap() = true;
+        cv.notify_all();
+    });
+    let saved = GATED.replace("old {$status}", "new {$status}");
+    let report = with_guest(app.world_mut(), root, |guest, world| {
+        guest.reload(world, &saved, None)
+    })
+    .unwrap();
+    open.join().unwrap();
+    assert!(report.applied, "{report:?}");
+    for _ in 0..5 {
+        app.update();
+    }
+    let ir = with_guest(app.world_mut(), root, |guest, _| {
+        format!("{:?}", guest.snapshot().unwrap())
+    })
+    .unwrap();
+    assert!(ir.contains("new ready"), "{ir}");
 }

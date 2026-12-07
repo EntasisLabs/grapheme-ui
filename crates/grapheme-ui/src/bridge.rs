@@ -270,6 +270,23 @@ impl SessionBridge {
     }
 
     pub(crate) fn current_snapshot(&mut self) -> Result<AppSnapshot, GraphemeUiError> {
+        let snapshot = self.read_snapshot();
+        if snapshot.is_ok() {
+            self.drop_parked_snapshots();
+        }
+        snapshot
+    }
+
+    /// A fresh snapshot supersedes the trees of parked invokes; keep their commits.
+    fn drop_parked_snapshots(&mut self) {
+        for event in &mut self.parked {
+            if let WorkerEvent::Done { snapshot, .. } = event {
+                *snapshot = None;
+            }
+        }
+    }
+
+    fn read_snapshot(&mut self) -> Result<AppSnapshot, GraphemeUiError> {
         if let Some(session) = self.local.as_mut() {
             let started = Instant::now();
             let result = session.app_snapshot().map_err(Into::into);
