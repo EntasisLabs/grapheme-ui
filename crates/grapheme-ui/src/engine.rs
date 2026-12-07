@@ -114,6 +114,10 @@ impl SurfaceBuilder {
         self
     }
 
+    pub(crate) fn has_policy_guard(&self) -> bool {
+        self.policy_guard.is_some()
+    }
+
     pub(crate) fn take_gate(&mut self) -> Option<SnapshotGate> {
         self.gate.take()
     }

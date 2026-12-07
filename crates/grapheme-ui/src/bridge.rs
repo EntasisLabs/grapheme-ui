@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use grapheme_runtime::{AppSnapshot, StoreCommit};
 use grapheme_sdk::{GraphemeSdkError, GraphemeStoreSession};
+use rndr_core::{NopWake, Wake};
 use serde_json::Value as JsonValue;
 
 use crate::error::GraphemeUiError;
@@ -85,6 +86,34 @@ pub(crate) struct SessionBridge {
     awaiting_capability: bool,
     /// Interpreter time of the snapshot most recently delivered to the UI.
     last_eval: Duration,
+    /// Invokes that finished while [`SessionBridge::checkout`] waited. The
+    /// next drain hands them out so their commits and trees are not lost.
+    parked: VecDeque<WorkerEvent>,
+    wake: WakeCell,
+}
+
+type WakeCell = Arc<Mutex<Arc<dyn Wake>>>;
+
+/// Worker side of the event channel. A step or a finished invoke also wakes
+/// the window, so it is drained without waiting for input. Replies the UI is
+/// already blocked on (snapshot, checkout) do not wake, or an idle window
+/// would schedule a frame for every frame.
+#[derive(Clone)]
+struct Outbox {
+    events: Sender<Event>,
+    wake: WakeCell,
+}
+
+impl Outbox {
+    fn send(&self, event: Event) -> bool {
+        let wakes = matches!(event, Event::Step { .. } | Event::Finished(_));
+        let sent = self.events.send(event).is_ok();
+        if sent && wakes {
+            let wake = Arc::clone(&self.wake.lock().unwrap_or_else(|err| err.into_inner()));
+            wake.wake();
+        }
+        sent
+    }
 }
 
 impl SessionBridge {
@@ -106,9 +135,14 @@ impl SessionBridge {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let (ack_tx, ack_rx) = mpsc::channel();
+        let wake: WakeCell = Arc::new(Mutex::new(Arc::new(NopWake)));
+        let outbox = Outbox {
+            events: event_tx,
+            wake: Arc::clone(&wake),
+        };
         let join = thread::Builder::new()
             .name("grapheme-session".into())
-            .spawn(move || worker::<TIMED>(session, cmd_rx, event_tx, ack_rx))
+            .spawn(move || worker::<TIMED>(session, cmd_rx, outbox, ack_rx))
             .map_err(|err| {
                 GraphemeUiError::Usage(format!("failed to start the session thread: {err}"))
             })?;
@@ -123,7 +157,15 @@ impl SessionBridge {
             ack_owed: false,
             awaiting_capability: false,
             last_eval: Duration::ZERO,
+            parked: VecDeque::new(),
+            wake,
         })
+    }
+
+    /// Wake the window when the worker sends an event. Until this is set the
+    /// worker wakes nothing, which suits headless runs that pump frames.
+    pub(crate) fn set_wake(&self, wake: Arc<dyn Wake>) {
+        *self.wake.lock().unwrap_or_else(|err| err.into_inner()) = wake;
     }
 
     /// Interpreter time of the last snapshot this bridge handed the UI.
@@ -141,7 +183,7 @@ impl SessionBridge {
     }
 
     pub(crate) fn has_work(&self) -> bool {
-        self.inflight || !self.queue.is_empty()
+        self.inflight || !self.queue.is_empty() || !self.parked.is_empty()
     }
 
     /// Move a checked-out session back to the worker.
@@ -170,14 +212,8 @@ impl SessionBridge {
                         self.ack_owed = false;
                     }
                     Event::Finished(finished) => {
-                        self.last_eval = finished.eval_time;
-                        let result = finished.result;
-                        self.inflight = false;
-                        self.awaiting_capability = false;
-                        self.ack_owed = false;
-                        if result.is_err() {
-                            self.queue.clear();
-                        }
+                        let done = self.interpret(Event::Finished(finished))?;
+                        self.parked.push_back(done);
                     }
                     Event::CheckedOut(session) => {
                         self.local = Some(*session);
@@ -244,6 +280,9 @@ impl SessionBridge {
     /// Next worker message. `Ok(None)` means a capability is still running and
     /// this Update should return so the frame can be presented.
     pub(crate) fn poll_frame_event(&mut self) -> Result<Option<WorkerEvent>, GraphemeUiError> {
+        if let Some(done) = self.parked.pop_front() {
+            return Ok(Some(done));
+        }
         if !self.has_work() {
             return Ok(None);
         }
@@ -261,11 +300,31 @@ impl SessionBridge {
 
     /// Block until the worker sends something. For `invoke_action`.
     pub(crate) fn recv_worker_event(&mut self) -> Result<WorkerEvent, GraphemeUiError> {
+        if let Some(done) = self.parked.pop_front() {
+            return Ok(done);
+        }
         let event = self.events.recv().map_err(|_| stopped())?;
         self.interpret(event)
     }
 
     pub(crate) fn current_snapshot(&mut self) -> Result<AppSnapshot, GraphemeUiError> {
+        let snapshot = self.read_snapshot();
+        if snapshot.is_ok() {
+            self.drop_parked_snapshots();
+        }
+        snapshot
+    }
+
+    /// A fresh snapshot supersedes the trees of parked invokes; keep their commits.
+    fn drop_parked_snapshots(&mut self) {
+        for event in &mut self.parked {
+            if let WorkerEvent::Done { snapshot, .. } = event {
+                *snapshot = None;
+            }
+        }
+    }
+
+    fn read_snapshot(&mut self) -> Result<AppSnapshot, GraphemeUiError> {
         if let Some(session) = self.local.as_mut() {
             let started = Instant::now();
             let result = session.app_snapshot().map_err(Into::into);
@@ -368,23 +427,34 @@ fn stopped() -> GraphemeUiError {
 fn worker<const TIMED: bool>(
     mut session: GraphemeStoreSession,
     cmds: Receiver<Cmd>,
-    events: Sender<Event>,
+    events: Outbox,
     acks: Receiver<()>,
 ) {
     let acks = Arc::new(Mutex::new(acks));
-    install_observer::<TIMED>(&mut session, events.clone(), Arc::clone(&acks));
+    let acked = Arc::new(Mutex::new(Duration::ZERO));
+    install_observer::<TIMED>(
+        &mut session,
+        events.clone(),
+        Arc::clone(&acks),
+        Arc::clone(&acked),
+    );
     let mut slot = Some(session);
     while let Ok(cmd) = cmds.recv() {
         match cmd {
             Cmd::Shutdown => break,
             Cmd::Checkin(mut session) => {
-                install_observer::<TIMED>(&mut session, events.clone(), Arc::clone(&acks));
+                install_observer::<TIMED>(
+                    &mut session,
+                    events.clone(),
+                    Arc::clone(&acks),
+                    Arc::clone(&acked),
+                );
                 slot = Some(*session);
             }
             Cmd::Checkout => {
                 if let Some(mut session) = slot.take() {
                     session.set_commit_observer(None);
-                    if events.send(Event::CheckedOut(Box::new(session))).is_err() {
+                    if !events.send(Event::CheckedOut(Box::new(session))) {
                         break;
                     }
                 }
@@ -396,7 +466,7 @@ fn worker<const TIMED: bool>(
                     None => Err(GraphemeSdkError::Contract("session is checked out".into())),
                 };
                 let eval_time = since::<TIMED>(started);
-                if events.send(Event::Snapshot { result, eval_time }).is_err() {
+                if !events.send(Event::Snapshot { result, eval_time }) {
                     break;
                 }
             }
@@ -410,25 +480,28 @@ fn worker<const TIMED: bool>(
                     })));
                     continue;
                 };
+                *lock_time(&acked) = Duration::ZERO;
                 let started = mark::<TIMED>();
                 let result = session.invoke_action(&job.id, job.payload);
-                let invoke_time = since::<TIMED>(started);
+                // Waiting for the UI to accept a step is not interpreter time.
+                let invoke_time = since::<TIMED>(started).saturating_sub(*lock_time(&acked));
                 let started = mark::<TIMED>();
                 let snapshot = session.app_snapshot();
                 let eval_time = invoke_time.max(since::<TIMED>(started));
-                if events
-                    .send(Event::Finished(Box::new(Finished {
-                        result,
-                        snapshot,
-                        eval_time,
-                    })))
-                    .is_err()
-                {
+                if !events.send(Event::Finished(Box::new(Finished {
+                    result,
+                    snapshot,
+                    eval_time,
+                }))) {
                     break;
                 }
             }
         }
     }
+}
+
+fn lock_time(time: &Mutex<Duration>) -> std::sync::MutexGuard<'_, Duration> {
+    time.lock().unwrap_or_else(|err| err.into_inner())
 }
 
 fn mark<const TIMED: bool>() -> Option<Instant> {
@@ -445,24 +518,24 @@ fn since<const TIMED: bool>(start: Option<Instant>) -> Duration {
 
 fn install_observer<const TIMED: bool>(
     session: &mut GraphemeStoreSession,
-    events: Sender<Event>,
+    events: Outbox,
     acks: Arc<Mutex<Receiver<()>>>,
+    acked: Arc<Mutex<Duration>>,
 ) {
     session.set_commit_observer(Some(Arc::new(move |runtime, _revision| {
         let started = mark::<TIMED>();
         if let Ok(snapshot) = runtime.app_snapshot() {
             let eval_time = since::<TIMED>(started);
-            if events
-                .send(Event::Step {
-                    snapshot,
-                    eval_time,
-                })
-                .is_err()
-            {
+            if !events.send(Event::Step {
+                snapshot,
+                eval_time,
+            }) {
                 return;
             }
+            let waited = mark::<TIMED>();
             let guard = acks.lock().unwrap_or_else(|err| err.into_inner());
             let _ = guard.recv();
+            *lock_time(&acked) += since::<TIMED>(waited);
         }
     })));
 }

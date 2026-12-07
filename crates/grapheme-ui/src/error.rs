@@ -20,6 +20,16 @@ pub enum GraphemeUiError {
     /// Programmer misuse of the surface API.
     #[error("{0}")]
     Usage(String),
+    /// A guest mount, or the standalone shell, refused the program.
+    /// Each diagnostic has a code, a severity and usually a `help:` line.
+    #[error("{0}")]
+    Guest(crate::guest::GuestError),
+}
+
+impl From<crate::guest::GuestError> for GraphemeUiError {
+    fn from(value: crate::guest::GuestError) -> Self {
+        Self::Guest(value)
+    }
 }
 
 impl From<rndr_ui::UiError> for GraphemeUiError {

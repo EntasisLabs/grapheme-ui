@@ -21,6 +21,10 @@ use std::path::Path;
 
 use serde_json::Value as JsonValue;
 
+use std::sync::mpsc::Sender;
+
+use crate::guest::{GuestDiagnostic, GuestError, ReloadReport, with_guest};
+use crate::shell::{DevReloadStatus, Shell, install_dev_reload, reload_with_overlay};
 use crate::{GraphemeSurface, GraphemeUiError, install, with_driven_surface};
 use rndr_core::{
     AccessRole, App, Entity, Focus, Input, KeyEvent, Layout, Modifiers, NamedKey, PointerButton,
@@ -127,6 +131,10 @@ pub struct Harness {
     /// so a shift inside the viewport shows up in the pixels.
     #[cfg_attr(not(feature = "capture"), allow(dead_code))]
     parent: Entity,
+    /// Guest root when mounted through [`Harness::mount_shell`].
+    guest: Option<Entity>,
+    /// Dev-reload inbox when mounted through [`Harness::mount_shell`].
+    dev: Option<Sender<String>>,
     #[cfg(feature = "capture")]
     exporter: Option<rndr_render::Exporter>,
 }
@@ -150,26 +158,101 @@ impl Harness {
         glyph: Option<&str>,
         viewport: Viewport,
     ) -> Result<Self, GraphemeUiError> {
-        let mut app = App::new();
-        install(&mut app);
-        app.world_mut().insert_resource(viewport);
-        let parent = app.world_mut().spawn((Layout {
-            padding: 16.0,
-            gap: 8.0,
-            width: Size::Fill,
-            height: Size::Fill,
-            ..Layout::column()
-        },));
+        let (mut app, parent) = headless_app(viewport);
         let surface = GraphemeSurface::mount(app.world_mut(), parent, source, glyph)?;
         surface.drive(&mut app)?;
         let mut harness = Self {
             app,
             parent,
+            guest: None,
+            dev: None,
             #[cfg(feature = "capture")]
             exporter: None,
         };
         harness.settle()?;
         Ok(harness)
+    }
+
+    /// Mount `source` the way `grapheme-ui run` and `grapheme-ui dev` do:
+    /// through `shell` on the guest path, with the dev-reload system installed.
+    ///
+    /// [`Harness::save`] is a save in the dev loop. Mount refusals come back
+    /// as [`GraphemeUiError::Guest`] with every diagnostic.
+    pub fn mount_shell(
+        shell: Shell,
+        source: &str,
+        file: Option<&Path>,
+        glyph: Option<&str>,
+    ) -> Result<Self, GraphemeUiError> {
+        let mut viewport = Viewport::new(VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
+        viewport.scale = 1.0;
+        Self::mount_shell_in(shell, source, file, glyph, viewport)
+    }
+
+    /// [`Harness::mount_shell`] into an explicit viewport.
+    pub fn mount_shell_in(
+        shell: Shell,
+        source: &str,
+        file: Option<&Path>,
+        glyph: Option<&str>,
+        viewport: Viewport,
+    ) -> Result<Self, GraphemeUiError> {
+        let (mut app, parent) = headless_app(viewport);
+        let root = shell
+            .mount_driven(&mut app, parent, source, file, glyph)
+            .map_err(guest_error)?;
+        let dev = install_dev_reload(&mut app, root, file);
+        let mut harness = Self {
+            app,
+            parent,
+            guest: Some(root),
+            dev: Some(dev),
+            #[cfg(feature = "capture")]
+            exporter: None,
+        };
+        harness.settle()?;
+        Ok(harness)
+    }
+
+    /// Deliver `source` to the dev loop as a file save, run one frame, and
+    /// return that reload's report.
+    ///
+    /// Only for [`Harness::mount_shell`]. The report's diagnostics are also
+    /// in the error overlay.
+    pub fn save(&mut self, source: &str) -> Result<ReloadReport, GraphemeUiError> {
+        let dev = self.dev.as_ref().ok_or_else(|| {
+            GraphemeUiError::Usage("save needs a harness from Harness::mount_shell".into())
+        })?;
+        let before = self.dev_status().map_or(0, |status| status.reloads);
+        dev.send(source.to_string())
+            .map_err(|_| GraphemeUiError::Usage("dev reload inbox is closed".into()))?;
+        self.app.update();
+        match self.dev_status() {
+            Some(DevReloadStatus {
+                reloads,
+                last: Some(report),
+            }) if *reloads > before => Ok(report.clone()),
+            _ => Err(GraphemeUiError::Usage(
+                "the dev reload system did not run".into(),
+            )),
+        }
+    }
+
+    /// Diagnostics from the guest's latest mount, reload, or invoke.
+    ///
+    /// Empty for a harness from [`Harness::mount`].
+    pub fn guest_diagnostics(&mut self) -> Result<Vec<GuestDiagnostic>, GraphemeUiError> {
+        let Some(root) = self.guest else {
+            return Ok(Vec::new());
+        };
+        with_guest(self.app.world_mut(), root, |guest, _| {
+            guest.diagnostics().to_vec()
+        })
+        .map_err(guest_error)
+    }
+
+    fn dev_status(&self) -> Option<&DevReloadStatus> {
+        self.app.world().resource::<DevReloadStatus>()
     }
 
     /// Run frames until the View IR repeats, or the frame budget runs out.
@@ -226,7 +309,13 @@ impl Harness {
         &mut self,
         f: impl FnOnce(&mut GraphemeSurface, &mut rndr_core::World) -> R,
     ) -> Result<R, GraphemeUiError> {
-        with_driven_surface(self.app.world_mut(), f)
+        match self.guest {
+            Some(root) => with_guest(self.app.world_mut(), root, |guest, world| {
+                f(guest.surface_mut(), world)
+            })
+            .map_err(guest_error),
+            None => with_driven_surface(self.app.world_mut(), f),
+        }
     }
 
     fn with_surface_try<T>(
@@ -239,11 +328,21 @@ impl Harness {
     /// Invoke an action by id (`expose:Increment`) or by key suffix
     /// (`/increment`), then settle.
     pub fn invoke(&mut self, action: &str) -> Result<(), GraphemeUiError> {
-        self.with_surface_try(|surface, world| {
-            let id = resolve_action(surface, action)?;
-            surface.invoke_action(world, &id)?;
-            Ok(())
-        })?;
+        match self.guest {
+            Some(root) => with_guest(self.app.world_mut(), root, |guest, world| {
+                let id = resolve_action(guest.actions(), action)?;
+                guest
+                    .invoke_action(world, &id)
+                    .map(drop)
+                    .map_err(guest_error)
+            })
+            .map_err(guest_error)??,
+            None => self.with_surface_try(|surface, world| {
+                let id = resolve_action(surface.actions(), action)?;
+                surface.invoke_action(world, &id)?;
+                Ok(())
+            })?,
+        }
         self.settle()
     }
 
@@ -264,7 +363,17 @@ impl Harness {
         source: &str,
         file: Option<&Path>,
     ) -> Result<(), GraphemeUiError> {
-        self.with_surface_try(|surface, world| surface.reload_source(world, source, file))?;
+        match self.guest {
+            Some(root) => {
+                with_guest(self.app.world_mut(), root, |guest, world| {
+                    reload_with_overlay(guest, world, source, file);
+                })
+                .map_err(guest_error)?;
+            }
+            None => {
+                self.with_surface_try(|surface, world| surface.reload_source(world, source, file))?;
+            }
+        }
         self.app.update();
         Ok(())
     }
@@ -899,8 +1008,28 @@ fn named_event(key: NamedKey) -> KeyEvent {
     KeyEvent::named(key, Modifiers::new())
 }
 
-fn resolve_action(surface: &GraphemeSurface, action: &str) -> Result<String, GraphemeUiError> {
-    let actions = surface.actions();
+fn headless_app(viewport: Viewport) -> (App, Entity) {
+    let mut app = App::new();
+    install(&mut app);
+    app.world_mut().insert_resource(viewport);
+    let parent = app.world_mut().spawn((Layout {
+        padding: 16.0,
+        gap: 8.0,
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::column()
+    },));
+    (app, parent)
+}
+
+fn guest_error(error: GuestError) -> GraphemeUiError {
+    GraphemeUiError::Guest(error)
+}
+
+fn resolve_action(
+    actions: &[grapheme_runtime::ViewAction],
+    action: &str,
+) -> Result<String, GraphemeUiError> {
     if let Some(found) = actions.iter().find(|entry| entry.id == action) {
         return Ok(found.id.clone());
     }

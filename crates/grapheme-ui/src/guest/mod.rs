@@ -532,6 +532,8 @@ pub struct GuestHandle {
     /// Last program whose eval was accepted, or the program from mount when
     /// the first eval missed and there was nothing to restore.
     program: grapheme_artifact::ArtifactEnvelope,
+    /// [`Self::set_derived_edges`] installed a check that needs live state.
+    custom_edges: bool,
 }
 
 impl std::fmt::Debug for GuestHandle {
@@ -762,6 +764,7 @@ fn mount_with(
         file: file_owned,
         allowed,
         program,
+        custom_edges: false,
     };
     handle.absorb_ok();
     Ok(handle)
@@ -842,8 +845,12 @@ impl GuestHandle {
     }
 
     /// Replace the derived-edge check. See [`DerivedEdges`].
+    ///
+    /// The check needs the store state after a running task, so with one
+    /// installed a frame that drains during a task waits for the task.
     pub fn set_derived_edges(&mut self, edges: Arc<dyn DerivedEdges>) {
         *lock(&self.live.edges) = edges;
+        self.custom_edges = true;
     }
 
     /// Re-evaluate and project, honoring budgets.
@@ -953,9 +960,17 @@ impl GuestHandle {
         world: &mut rndr_core::World,
     ) -> Result<Vec<StoreCommit>, GuestError> {
         self.begin();
-        self.arm_fuel();
-        let store = self.store_name();
-        let mut state = self.store_json(&store);
+        // Touching the session while a task runs would check it out and
+        // block this frame until the task ends. Fuel armed before the task
+        // still applies; with no derived edges to check, the last store
+        // state stands in for a fresh read.
+        let mut state = if self.surface.has_work() && !self.custom_edges {
+            Some(lock(&self.live.edge_state).clone()).filter(|state| !state.is_null())
+        } else {
+            self.arm_fuel();
+            let store = self.store_name();
+            self.store_json(&store)
+        };
         if let Some(state) = &state {
             *lock(&self.live.edge_state) = state.clone();
         }
@@ -983,6 +998,9 @@ impl GuestHandle {
                 .map(|action| args_of(action, payload.as_ref()))
                 .unwrap_or(JsonValue::Null);
             self.push_record(name, args, &mut state, commit);
+        }
+        if let Some(state) = &state {
+            *lock(&self.live.edge_state) = state.clone();
         }
         let mut notes = self.take_notes();
         for (op, message) in &denials {
@@ -1169,6 +1187,7 @@ impl GuestHandle {
     /// This does not use [`GraphemeSurface::drive`](crate::GraphemeSurface::drive),
     /// which is still one surface per world. Several guests in one app each call this.
     pub fn drive(self, app: &mut rndr_core::App) -> Result<(), GuestError> {
+        self.surface.set_wake(rndr_core::frame_wake(app.world()));
         if !app.world().has_local::<ParkedGuests>() {
             app.world_mut().insert_local(ParkedGuests(Vec::new()));
             app.add_system(rndr_core::Schedule::Update, drain_guests);
@@ -1274,6 +1293,35 @@ impl GuestHandle {
     fn show(&mut self, world: &mut rndr_core::World, diagnostic: &GuestDiagnostic) {
         self.surface.show_overlay(world, &overlay_of(diagnostic));
         self.last_notes = vec![diagnostic.clone()];
+    }
+
+    /// Show every diagnostic of `report` in the error overlay, one per line.
+    ///
+    /// A clean report leaves the overlay as the reload left it: cleared by an
+    /// accepted tree.
+    pub(crate) fn show_report(&mut self, world: &mut rndr_core::World, report: &ReloadReport) {
+        if report.diagnostics.is_empty() {
+            return;
+        }
+        let message = report
+            .diagnostics
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.surface.show_overlay(
+            world,
+            &Diagnostic {
+                message,
+                file: None,
+                line: None,
+                column: None,
+            },
+        );
+    }
+
+    pub(crate) fn surface_mut(&mut self) -> &mut GraphemeSurface {
+        &mut self.surface
     }
 
     fn show_all(&mut self, world: &mut rndr_core::World, diagnostics: &[GuestDiagnostic]) {
