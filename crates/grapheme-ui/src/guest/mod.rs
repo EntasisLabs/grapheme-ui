@@ -201,14 +201,14 @@ impl Default for Budgets {
 
 /// What a guest program is allowed to compile and run.
 ///
-/// [`GuestManifest::default`] is the standalone preset: the host catalog, every
-/// op the program exposes or binds, every store field, and host theme roles.
-/// It allows no host I/O and uses [`Budgets::default`].
+/// [`GuestManifest::default`] is [`GuestManifest::locked`] (also
+/// [`GuestManifest::deny_all`]): no components, ops, fields, capabilities, or
+/// theme until a `grant_*` helper says so. Use it for an agent-written script
+/// embedded in a third-party app.
 ///
-/// [`GuestManifest::locked`] (also [`GuestManifest::deny_all`]) is the preset
-/// for an agent-written script embedded in a third-party app. It grants no
-/// components, ops, fields, capabilities, or theme until a `grant_*` helper
-/// says so.
+/// [`GuestManifest::standalone`] is the preset for the standalone shell: the
+/// host catalog, every op the program exposes or binds, every store field, and
+/// host theme roles. It allows no host I/O and uses [`Budgets::default`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestManifest {
     /// Elements the script may name. [`AllowList::All`] is the host catalog.
@@ -227,7 +227,18 @@ pub struct GuestManifest {
 }
 
 impl Default for GuestManifest {
+    /// [`GuestManifest::locked`].
     fn default() -> Self {
+        Self::locked()
+    }
+}
+
+impl GuestManifest {
+    /// Preset for the standalone shell, which runs the user's own file.
+    ///
+    /// The host catalog, every op, every store field for read and write, and
+    /// host theme roles. No host I/O, so no network. [`Budgets::default`].
+    pub fn standalone() -> Self {
         Self {
             components: AllowList::All,
             ops: AllowList::All,
@@ -237,15 +248,13 @@ impl Default for GuestManifest {
             theme: ThemeGrant::Roles,
         }
     }
-}
 
-impl GuestManifest {
     /// Deny-by-default manifest for an agent-written script in a third-party app.
     ///
     /// No components, ops, fields, capabilities, or theme until [`Self::grant_components`],
     /// [`Self::grant_ops`], [`Self::grant_read`], [`Self::grant_write`],
     /// [`Self::grant_capabilities`], or [`Self::grant_theme_roles`].
-    /// [`Self::default`] is the standalone preset and is unchanged.
+    /// [`Self::default`] is this preset; [`Self::standalone`] is the shell's.
     pub fn locked() -> Self {
         Self {
             components: AllowList::Only(Vec::new()),
