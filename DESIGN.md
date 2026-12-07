@@ -18,10 +18,10 @@ Ship **model A** first:
 
 ## Embed vs full app
 
-Same `GraphemeSurface` API:
+Same `GraphemeSurface` / guest machinery:
 
-- Full app: surface is the window content.
-- Embed: an rndr component owns a parent entity; the surface mounts under it.
+- Full app: `shell::Shell` mounts the program as a guest under a padded full-window column. The shell is a host like any other; it only happens to own the window. Its manifest is `GuestManifest::default()` (no host I/O), and a network grant needs an explicit `SurfaceBuilder::policy_guard`.
+- Embed: an rndr component owns a parent entity; the surface or guest mounts under it.
 
 This matches rndr’s existing host-slot pattern (markdown slots, structured embeds): the host owns the mount; the guest has no authority over parent history or IO.
 

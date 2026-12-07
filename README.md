@@ -84,6 +84,17 @@ After layout, every projected button is an `AccessRole::Button` in `rndr_core::a
 
 `expose:` actions (key `expose/Increment`) are session entry points, not widgets. Every `click` action key is in the projected set.
 
+## Standalone shell
+
+`grapheme-ui run` and `grapheme-ui dev` (and `grapheme run` / `grapheme dev` built with `--features ui`) mount the file through `shell::Shell`, the same guest path an rndr host uses. The default shell allows every registered element (the built-ins plus `rndr_view`'s `Card`, `Switch`, `Slider`, …), every op, every store field, and style roles. It grants no host I/O, so no network. An app that needs `http` passes `Shell::with_builder(SurfaceBuilder::new().policy_guard(guard)).manifest(manifest)` with `capabilities` granting `http` to `desktop::run_file_with`; granting a network module without a guard fails the mount.
+
+```sh
+cargo run -p grapheme-ui-cli --features desktop -- dev examples/glass-panel.gr
+cargo test -p grapheme-ui --test shell
+```
+
+`dev` reloads on save. A save that does not compile, or that misses a budget and rolls back, keeps the last good tree and lists the `ReloadReport` diagnostics in the overlay.
+
 ## Embed
 
 An rndr app can mount a Grapheme glyph in a slot it owns. The host keeps its own widgets; guest clicks are drained by the surface and never require the host to know action id strings.

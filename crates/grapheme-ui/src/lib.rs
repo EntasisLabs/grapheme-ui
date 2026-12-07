@@ -48,6 +48,7 @@ pub mod guest;
 mod load;
 mod project;
 mod registry;
+pub mod shell;
 mod style;
 mod surface;
 pub mod testing;

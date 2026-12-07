@@ -1276,6 +1276,35 @@ impl GuestHandle {
         self.last_notes = vec![diagnostic.clone()];
     }
 
+    /// Show every diagnostic of `report` in the error overlay, one per line.
+    ///
+    /// A clean report leaves the overlay as the reload left it: cleared by an
+    /// accepted tree.
+    pub(crate) fn show_report(&mut self, world: &mut rndr_core::World, report: &ReloadReport) {
+        if report.diagnostics.is_empty() {
+            return;
+        }
+        let message = report
+            .diagnostics
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.surface.show_overlay(
+            world,
+            &Diagnostic {
+                message,
+                file: None,
+                line: None,
+                column: None,
+            },
+        );
+    }
+
+    pub(crate) fn surface_mut(&mut self) -> &mut GraphemeSurface {
+        &mut self.surface
+    }
+
     fn show_all(&mut self, world: &mut rndr_core::World, diagnostics: &[GuestDiagnostic]) {
         if let Some(first) = diagnostics.first() {
             self.surface.show_overlay(world, &overlay_of(first));
