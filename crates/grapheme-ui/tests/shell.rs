@@ -38,6 +38,22 @@ view V on S {
 glyph App on S { expose Inc V }
 "#;
 
+// WIDE with `n` retyped, so the migration resets it.
+const WIDE_RETYPED: &str = r#"
+state S {
+  n: String = "x"
+  items: [String] = ["a", "b", "c", "d", "e", "f", "g", "h"]
+}
+mutation Inc on S { apply { n: "y" } }
+view V on S {
+  Column {
+    Text($n)
+    for $item in $items key $item { Text($item) }
+  }
+}
+glyph App on S { expose Inc V }
+"#;
+
 const HTTP: &str = r#"
 state S { text: String = "ready" }
 task Load on S {
@@ -227,6 +243,36 @@ fn a_dev_save_that_misses_a_budget_rolls_back_to_the_last_good_tree() {
 
     ui.invoke("expose:Inc").unwrap();
     ui.assert_ir_str("/props/content", "2");
+}
+
+#[test]
+fn a_rolled_back_save_that_retyped_a_field_restores_its_value() {
+    let shell = Shell::new().manifest(GuestManifest {
+        budgets: Budgets {
+            max_nodes: 6,
+            eval_time: Duration::from_secs(1),
+            ..Budgets::default()
+        },
+        ..GuestManifest::default()
+    });
+    let mut ui = Harness::mount_shell(shell, COUNTER, Some(Path::new("app.gr")), None).unwrap();
+    ui.invoke("expose:Inc").unwrap();
+    ui.invoke("expose:Inc").unwrap();
+    ui.assert_ir_str("/props/content", "2");
+
+    let report = ui.save(WIDE_RETYPED).unwrap();
+    assert!(report.rolled_back, "{report:?}");
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("field values are restored")),
+        "{report:?}"
+    );
+    ui.assert_ir_str("/props/content", "2");
+
+    ui.invoke("expose:Inc").unwrap();
+    ui.assert_ir_str("/props/content", "3");
 }
 
 #[test]

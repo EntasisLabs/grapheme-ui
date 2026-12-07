@@ -358,14 +358,21 @@ impl GraphemeSurface {
     }
 
     /// Swap in `artifact` and re-project, honoring the snapshot gate.
+    /// With `restore`, the checkpoint's field values are put back after the
+    /// migration and before the projection.
     ///
     /// A gate rejection leaves the previously projected tree in place.
     pub(crate) fn reload_artifact(
         &mut self,
         world: &mut World,
         artifact: grapheme_artifact::ArtifactEnvelope,
+        restore: Option<&grapheme_runtime::StoreCheckpoint>,
     ) -> Result<(), GraphemeUiError> {
-        self.session().reload(artifact)?;
+        let session = self.session();
+        session.reload(artifact)?;
+        if let Some(checkpoint) = restore {
+            session.restore(checkpoint);
+        }
         match self.sync(world) {
             Ok(_) => Ok(()),
             Err(GraphemeUiError::Usage(message)) if message.contains("not projected") => Ok(()),
