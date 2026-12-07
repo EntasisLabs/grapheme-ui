@@ -14,7 +14,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use grapheme_ui::{LoadError, format_diagnostic, load_path};
+use grapheme_ui::{LoadError, format_diagnostic};
 
 fn main() -> ExitCode {
     match run(env::args().skip(1).collect()) {
@@ -74,8 +74,7 @@ fn run(args: Vec<String>) -> Result<(), CliError> {
         }
     };
     let parsed = parse_run_args(&args[1..])?;
-    let loaded = load_path(&parsed.file, parsed.glyph.as_deref()).map_err(CliError::Load)?;
-    launch(command, &parsed.file, &loaded.glyph)
+    launch(command, &parsed.file, parsed.glyph.as_deref())
 }
 
 fn parse_run_args(args: &[String]) -> Result<RunArgs, CliError> {
@@ -140,8 +139,10 @@ The window needs a display build:
         .to_string()
 }
 
+/// Without a window, still report read and compile errors before the feature hint.
 #[cfg(not(feature = "desktop"))]
-fn launch(command: Command, _file: &std::path::Path, _glyph: &str) -> Result<(), CliError> {
+fn launch(command: Command, file: &std::path::Path, glyph: Option<&str>) -> Result<(), CliError> {
+    grapheme_ui::load_path(file, glyph).map_err(CliError::Load)?;
     let name = match command {
         Command::Run => "run",
         Command::Dev => "dev",
@@ -152,13 +153,14 @@ fn launch(command: Command, _file: &std::path::Path, _glyph: &str) -> Result<(),
     )))
 }
 
+/// The shell compiles and evaluates the file under its budgets; nothing evaluates it first.
 #[cfg(feature = "desktop")]
-fn launch(command: Command, file: &std::path::Path, glyph: &str) -> Result<(), CliError> {
+fn launch(command: Command, file: &std::path::Path, glyph: Option<&str>) -> Result<(), CliError> {
     use grapheme_ui::desktop::{RunFileError, dev_file, run_file};
 
     let result = match command {
-        Command::Run => run_file(file, Some(glyph)),
-        Command::Dev => dev_file(file, Some(glyph)),
+        Command::Run => run_file(file, glyph),
+        Command::Dev => dev_file(file, glyph),
     };
     result.map_err(|err| match err {
         RunFileError::Load(error) => CliError::Load(error),
