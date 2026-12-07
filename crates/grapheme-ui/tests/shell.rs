@@ -4,7 +4,9 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use grapheme_ui::guest::{Budgets, CapabilityGrant, GuestCode, GuestManifest, with_guest};
+use grapheme_ui::guest::{
+    Budgets, CapabilityGrant, DerivedEdges, GuestCode, GuestManifest, with_guest,
+};
 use grapheme_ui::shell::Shell;
 use grapheme_ui::testing::Harness;
 use grapheme_ui::{ERROR_OVERLAY_KEY, PolicyGuard, SurfaceBuilder};
@@ -331,4 +333,83 @@ fn a_save_that_waits_out_a_task_keeps_the_new_view() {
     })
     .unwrap();
     assert!(ir.contains("new ready"), "{ir}");
+}
+
+struct GoFromIdle;
+
+impl DerivedEdges for GoFromIdle {
+    fn allow(&self, op: &str, state: &serde_json::Value) -> Result<(), String> {
+        if op == "Go" && !state.to_string().contains("\"idle\"") {
+            return Err("Go only runs from idle".into());
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_click_during_a_task_is_checked_against_the_state_after_it() {
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let calls = Arc::new(Mutex::new(0));
+    let wait = Arc::clone(&gate);
+    let count = Arc::clone(&calls);
+    let builder = SurfaceBuilder::new().capability_interceptor(move |call| {
+        if call.op != "value" {
+            return None;
+        }
+        *count.lock().unwrap() += 1;
+        let (open, cv) = &*wait;
+        let mut open = open.lock().unwrap();
+        while !*open {
+            open = cv.wait(open).unwrap();
+        }
+        Some(Ok(serde_json::json!(1)))
+    });
+    let mut app = rndr_core::App::new();
+    grapheme_ui::install(&mut app);
+    let parent = app.world_mut().spawn((Layout {
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::column()
+    },));
+    let mut guest = Shell::with_builder(builder)
+        .mount(app.world_mut(), parent, GATED, None, Some("App"))
+        .unwrap();
+    guest.set_derived_edges(Arc::new(GoFromIdle));
+    let root = guest.root();
+    guest.drive(&mut app).unwrap();
+    app.update();
+
+    let go = with_guest(app.world_mut(), root, |guest, world| {
+        guest
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/go"))
+            .unwrap()
+            .entity
+    })
+    .unwrap();
+    let rect = app.world().get::<Rect>(go).copied().unwrap();
+    let at = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    press(&mut app, at, true);
+    app.update();
+    press(&mut app, at, false);
+    app.update();
+
+    // The task now waits on the gate. Click again before it opens.
+    let opener = Arc::clone(&gate);
+    let open = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        let (open, cv) = &*opener;
+        *open.lock().unwrap() = true;
+        cv.notify_all();
+    });
+    press(&mut app, at, true);
+    app.update();
+    press(&mut app, at, false);
+    app.update();
+    open.join().unwrap();
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!(*calls.lock().unwrap(), 1, "the second Go ran from ready");
 }

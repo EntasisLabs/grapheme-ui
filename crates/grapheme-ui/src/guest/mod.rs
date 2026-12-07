@@ -532,6 +532,8 @@ pub struct GuestHandle {
     /// Last program whose eval was accepted, or the program from mount when
     /// the first eval missed and there was nothing to restore.
     program: grapheme_artifact::ArtifactEnvelope,
+    /// [`Self::set_derived_edges`] installed a check that needs live state.
+    custom_edges: bool,
 }
 
 impl std::fmt::Debug for GuestHandle {
@@ -762,6 +764,7 @@ fn mount_with(
         file: file_owned,
         allowed,
         program,
+        custom_edges: false,
     };
     handle.absorb_ok();
     Ok(handle)
@@ -842,8 +845,12 @@ impl GuestHandle {
     }
 
     /// Replace the derived-edge check. See [`DerivedEdges`].
+    ///
+    /// The check needs the store state after a running task, so with one
+    /// installed a frame that drains during a task waits for the task.
     pub fn set_derived_edges(&mut self, edges: Arc<dyn DerivedEdges>) {
         *lock(&self.live.edges) = edges;
+        self.custom_edges = true;
     }
 
     /// Re-evaluate and project, honoring budgets.
@@ -955,8 +962,9 @@ impl GuestHandle {
         self.begin();
         // Touching the session while a task runs would check it out and
         // block this frame until the task ends. Fuel armed before the task
-        // still applies; the last store state stands in for a fresh read.
-        let mut state = if self.surface.has_work() {
+        // still applies; with no derived edges to check, the last store
+        // state stands in for a fresh read.
+        let mut state = if self.surface.has_work() && !self.custom_edges {
             Some(lock(&self.live.edge_state).clone()).filter(|state| !state.is_null())
         } else {
             self.arm_fuel();
