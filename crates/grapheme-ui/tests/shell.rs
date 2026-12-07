@@ -219,3 +219,19 @@ fn granting_http_needs_an_explicit_policy_guard() {
     let mut ui = Harness::mount_shell(shell, HTTP, None, None).unwrap();
     ui.assert_ir_str("/props/content", "ready");
 }
+
+#[test]
+fn a_task_through_the_shell_reaches_its_final_tree() {
+    const FEED: &str = include_str!("../../../examples/feed-view.gr");
+    let mut ui = Harness::mount_shell(Shell::new(), FEED, None, None).unwrap();
+    ui.click_labeled("Load feed").unwrap();
+    for _ in 0..50 {
+        let ir = ui.ir().unwrap().to_string();
+        if ir.contains("Hello Grapheme") {
+            return;
+        }
+        ui.settle().unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("feed stuck: {}", ui.ir().unwrap());
+}

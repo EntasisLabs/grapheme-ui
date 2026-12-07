@@ -85,6 +85,9 @@ pub(crate) struct SessionBridge {
     awaiting_capability: bool,
     /// Interpreter time of the snapshot most recently delivered to the UI.
     last_eval: Duration,
+    /// Invokes that finished while [`SessionBridge::checkout`] waited. The
+    /// next drain hands them out so their commits and trees are not lost.
+    parked: VecDeque<WorkerEvent>,
 }
 
 impl SessionBridge {
@@ -123,6 +126,7 @@ impl SessionBridge {
             ack_owed: false,
             awaiting_capability: false,
             last_eval: Duration::ZERO,
+            parked: VecDeque::new(),
         })
     }
 
@@ -141,7 +145,7 @@ impl SessionBridge {
     }
 
     pub(crate) fn has_work(&self) -> bool {
-        self.inflight || !self.queue.is_empty()
+        self.inflight || !self.queue.is_empty() || !self.parked.is_empty()
     }
 
     /// Move a checked-out session back to the worker.
@@ -170,14 +174,8 @@ impl SessionBridge {
                         self.ack_owed = false;
                     }
                     Event::Finished(finished) => {
-                        self.last_eval = finished.eval_time;
-                        let result = finished.result;
-                        self.inflight = false;
-                        self.awaiting_capability = false;
-                        self.ack_owed = false;
-                        if result.is_err() {
-                            self.queue.clear();
-                        }
+                        let done = self.interpret(Event::Finished(finished))?;
+                        self.parked.push_back(done);
                     }
                     Event::CheckedOut(session) => {
                         self.local = Some(*session);
@@ -244,6 +242,9 @@ impl SessionBridge {
     /// Next worker message. `Ok(None)` means a capability is still running and
     /// this Update should return so the frame can be presented.
     pub(crate) fn poll_frame_event(&mut self) -> Result<Option<WorkerEvent>, GraphemeUiError> {
+        if let Some(done) = self.parked.pop_front() {
+            return Ok(Some(done));
+        }
         if !self.has_work() {
             return Ok(None);
         }
@@ -261,6 +262,9 @@ impl SessionBridge {
 
     /// Block until the worker sends something. For `invoke_action`.
     pub(crate) fn recv_worker_event(&mut self) -> Result<WorkerEvent, GraphemeUiError> {
+        if let Some(done) = self.parked.pop_front() {
+            return Ok(done);
+        }
         let event = self.events.recv().map_err(|_| stopped())?;
         self.interpret(event)
     }
