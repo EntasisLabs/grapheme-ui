@@ -220,7 +220,7 @@ fn a_dev_save_that_misses_a_budget_rolls_back_to_the_last_good_tree() {
             eval_time: Duration::from_secs(1),
             ..Budgets::default()
         },
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     });
     let mut ui = Harness::mount_shell(shell, COUNTER, Some(Path::new("app.gr")), None).unwrap();
     ui.invoke("expose:Inc").unwrap();
@@ -253,7 +253,7 @@ fn a_rolled_back_save_that_retyped_a_field_restores_its_value() {
             eval_time: Duration::from_secs(1),
             ..Budgets::default()
         },
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     });
     let mut ui = Harness::mount_shell(shell, COUNTER, Some(Path::new("app.gr")), None).unwrap();
     ui.invoke("expose:Inc").unwrap();
@@ -278,7 +278,7 @@ fn a_rolled_back_save_that_retyped_a_field_restores_its_value() {
 #[test]
 fn the_default_shell_grants_no_network_and_says_so() {
     let shell = Shell::new();
-    assert_eq!(shell.allows(), &GuestManifest::default());
+    assert_eq!(shell.allows(), &GuestManifest::standalone());
     let described = shell.describe();
     assert!(
         described.contains("host I/O: none (no network)"),
@@ -297,7 +297,7 @@ fn the_default_shell_grants_no_network_and_says_so() {
 fn granting_http_needs_an_explicit_policy_guard() {
     let http = GuestManifest {
         capabilities: CapabilityGrant::Only(vec!["http".into()]),
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     };
     let err = Harness::mount_shell(Shell::new().manifest(http.clone()), HTTP, None, None)
         .err()
@@ -531,7 +531,7 @@ fn a_task_wakes_the_window_and_waiting_for_a_frame_is_not_eval_time() {
             eval_time: Duration::from_millis(150),
             ..Budgets::default()
         },
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     });
     let guest = shell
         .mount(app.world_mut(), parent, GATED, None, Some("App"))

@@ -13,7 +13,7 @@ use crate::bridge::{SessionBridge, WorkerEvent};
 use crate::engine::SurfaceBuilder;
 use crate::load::{Diagnostic, format_diagnostic};
 use rndr_core::{
-    App, Color, Entity, Label, Layout, Schedule, Semantics, Size, World, despawn, set_parent,
+    App, Color, Entity, Label, Layout, Semantics, Size, World, despawn, set_parent,
     take_action_intents_matching,
 };
 use rndr_ui::controls::host_intent;
@@ -656,7 +656,7 @@ pub fn install(app: &mut rndr_core::App) {
 
 /// Outcome of the latest [`GraphemeSurface::drain_actions`] call.
 ///
-/// Hosts read this after Update. [`drain_installed`] writes it so a failed
+/// Hosts read this after Update. [`crate::drain_driven`] writes it so a failed
 /// drain is visible without parsing stderr.
 #[derive(Clone, Debug, Default)]
 pub struct DrainStatus {
@@ -666,22 +666,10 @@ pub struct DrainStatus {
     pub error: Option<String>,
 }
 
-/// One driven surface, stored as a UI-thread local so an Update system can
-/// take it out, drain intents, and put it back.
-///
-/// One surface per world. [`GraphemeSurface::drive`] refuses a second one.
-struct InstalledSurface(Option<GraphemeSurface>);
-
-/// Puts a taken surface back, including when the caller panics.
-struct RestoreDriven<'a> {
-    world: &'a mut World,
-    surface: Option<GraphemeSurface>,
-}
-
-impl Drop for RestoreDriven<'_> {
-    fn drop(&mut self) {
-        if let Some(surface) = self.surface.take() {
-            restore_driven(self.world, surface);
+impl crate::drive::Driven for GraphemeSurface {
+    fn drain(&mut self, world: &mut World) {
+        if let Err(err) = self.drain_actions(world) {
+            eprintln!("grapheme-ui: {err}");
         }
     }
 }
@@ -690,82 +678,49 @@ impl GraphemeSurface {
     /// Park this surface on `app` and drain its actions on every Update,
     /// after rndr has turned a pointer or keyboard activation into a host intent.
     ///
-    /// One surface per world. A second call returns [`GraphemeUiError::Usage`]
-    /// and drops the surface passed in; the one already parked stays.
+    /// Surfaces and guests share one drive list, drained by
+    /// [`crate::drain_driven`]. One plain surface per world, because
+    /// [`DrainStatus`] and [`with_driven_surface`] address it without a key. A
+    /// second call returns [`GraphemeUiError::Usage`] and drops the surface
+    /// passed in; the one already parked stays. Guests are not counted.
     ///
     /// # Errors
     ///
     /// [`GraphemeUiError::Usage`] when a surface is already parked on `app`.
     pub fn drive(self, app: &mut App) -> Result<(), GraphemeUiError> {
-        if app.world().has_local::<InstalledSurface>() {
+        if crate::drive::is_parked::<GraphemeSurface>(app.world()) {
             return Err(GraphemeUiError::Usage(
                 "one GraphemeSurface per world; a surface is already parked".into(),
             ));
         }
         self.set_wake(rndr_core::frame_wake(app.world()));
-        app.world_mut().insert_local(InstalledSurface(Some(self)));
         app.world_mut().insert_resource(DrainStatus::default());
-        app.add_system(Schedule::Update, drain_installed);
+        crate::drive::park(app, Box::new(self));
         Ok(())
     }
 }
 
-/// Update system installed by [`GraphemeSurface::drive`].
-///
-/// No-op when the surface is not parked. A failure is stored on
-/// [`DrainStatus`] and printed. The surface stays parked either way.
+/// Drain everything parked on `world`.
+#[deprecated(since = "0.4.0", note = "use `drain_driven`; `drive` installs it")]
 pub fn drain_installed(world: &mut World) {
-    let Some(surface) = take_driven(world) else {
-        return;
-    };
-    let mut guard = RestoreDriven {
-        world,
-        surface: Some(surface),
-    };
-    let RestoreDriven { world, surface } = &mut guard;
-    let surface = surface.as_mut().expect("driven surface");
-    if let Err(err) = surface.drain_actions(world) {
-        eprintln!("grapheme-ui: {err}");
-    }
+    crate::drain_driven(world);
 }
 
 /// Run `f` with the surface parked by [`GraphemeSurface::drive`].
 ///
-/// The surface is not in the world for the duration of `f`, so `f` may
-/// borrow `world` exclusively. A drop guard puts the surface back if `f`
-/// panics. Do not call [`GraphemeSurface::drive`] or [`drain_installed`]
-/// from `f`.
+/// The drive list, guests included, is not in the world for the duration of
+/// `f`, so `f` may borrow `world` exclusively. A drop guard puts it back if
+/// `f` panics. Do not call [`GraphemeSurface::drive`] or
+/// [`crate::drain_driven`] from `f`.
 pub fn with_driven_surface<R>(
     world: &mut World,
     f: impl FnOnce(&mut GraphemeSurface, &mut World) -> R,
 ) -> Result<R, GraphemeUiError> {
-    let surface = take_driven(world).ok_or_else(|| {
+    crate::drive::with_driven(world, |_: &GraphemeSurface| true, f).map_err(|_| {
         GraphemeUiError::Usage(
             "no driven GraphemeSurface; call GraphemeSurface::drive first".into(),
         )
-    })?;
-    let mut guard = RestoreDriven {
-        world,
-        surface: Some(surface),
-    };
-    let result = {
-        let RestoreDriven { world, surface } = &mut guard;
-        f(surface.as_mut().expect("driven surface"), world)
-    };
-    Ok(result)
-}
-
-fn take_driven(world: &mut World) -> Option<GraphemeSurface> {
-    world
-        .local_mut::<InstalledSurface>()
-        .and_then(|slot| slot.0.take())
-}
-
-fn restore_driven(world: &mut World, surface: GraphemeSurface) {
-    match world.local_mut::<InstalledSurface>() {
-        Some(slot) => slot.0 = Some(surface),
-        None => world.insert_local(InstalledSurface(Some(surface))),
-    }
+    })
 }
 
 fn payload_json(event: &RoutedEvent) -> Option<JsonValue> {

@@ -48,12 +48,12 @@
 //!   runtime rejects an edge that is not in it (`invalid_transition`, reported
 //!   as [`GuestCode::WrongState`]). It does not record "this op is legal only
 //!   from state S". [`DerivedEdges`] is the extension point. No syntax was added.
-//! * **Several guests.** [`GuestHandle::drive`] parks any number of guests and
-//!   drains each on Update. [`crate::GraphemeSurface::drive`] is still one
-//!   surface per world, in its own slot. TODO: one drive list. Guest drain
-//!   also applies budgets, the action log, and derived edges, and
-//!   `with_driven_surface` takes the plain surface out of its slot, so folding
-//!   the two lists is a trait-object change rather than a rename. Left separate.
+//! * **Several guests.** [`GuestHandle::drive`] and
+//!   [`crate::GraphemeSurface::drive`] park onto one drive list, drained by
+//!   [`crate::drain_driven`]. Each item drains with its own policy, so a guest
+//!   still applies budgets, the action log, and derived edges. Any number of
+//!   guests; still one plain surface per world, because `DrainStatus` and
+//!   `with_driven_surface` address it without a key.
 //! * **Theme.** Guests resolve style roles through the host `UiTheme`.
 //!   [`ThemeGrant::Set`] is refused: no current Grapheme syntax writes that
 //!   resource, and this crate will not invent a side channel.
@@ -201,14 +201,14 @@ impl Default for Budgets {
 
 /// What a guest program is allowed to compile and run.
 ///
-/// [`GuestManifest::default`] is the standalone preset: the host catalog, every
-/// op the program exposes or binds, every store field, and host theme roles.
-/// It allows no host I/O and uses [`Budgets::default`].
+/// [`GuestManifest::default`] is [`GuestManifest::locked`] (also
+/// [`GuestManifest::deny_all`]): no components, ops, fields, capabilities, or
+/// theme until a `grant_*` helper says so. Use it for an agent-written script
+/// embedded in a third-party app.
 ///
-/// [`GuestManifest::locked`] (also [`GuestManifest::deny_all`]) is the preset
-/// for an agent-written script embedded in a third-party app. It grants no
-/// components, ops, fields, capabilities, or theme until a `grant_*` helper
-/// says so.
+/// [`GuestManifest::standalone`] is the preset for the standalone shell: the
+/// host catalog, every op the program exposes or binds, every store field, and
+/// host theme roles. It allows no host I/O and uses [`Budgets::default`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestManifest {
     /// Elements the script may name. [`AllowList::All`] is the host catalog.
@@ -227,7 +227,18 @@ pub struct GuestManifest {
 }
 
 impl Default for GuestManifest {
+    /// [`GuestManifest::locked`].
     fn default() -> Self {
+        Self::locked()
+    }
+}
+
+impl GuestManifest {
+    /// Preset for the standalone shell, which runs the user's own file.
+    ///
+    /// The host catalog, every op, every store field for read and write, and
+    /// host theme roles. No host I/O, so no network. [`Budgets::default`].
+    pub fn standalone() -> Self {
         Self {
             components: AllowList::All,
             ops: AllowList::All,
@@ -237,15 +248,13 @@ impl Default for GuestManifest {
             theme: ThemeGrant::Roles,
         }
     }
-}
 
-impl GuestManifest {
     /// Deny-by-default manifest for an agent-written script in a third-party app.
     ///
     /// No components, ops, fields, capabilities, or theme until [`Self::grant_components`],
     /// [`Self::grant_ops`], [`Self::grant_read`], [`Self::grant_write`],
     /// [`Self::grant_capabilities`], or [`Self::grant_theme_roles`].
-    /// [`Self::default`] is the standalone preset and is unchanged.
+    /// [`Self::default`] is this preset; [`Self::standalone`] is the shell's.
     pub fn locked() -> Self {
         Self {
             components: AllowList::Only(Vec::new()),
@@ -1187,21 +1196,14 @@ impl GuestHandle {
         }
     }
 
-    /// Park this guest and drain it on every Update, alongside any guests already parked.
+    /// Park this guest and drain it on every Update.
     ///
-    /// This does not use [`GraphemeSurface::drive`](crate::GraphemeSurface::drive),
-    /// which is still one surface per world. Several guests in one app each call this.
+    /// Guests share one drive list with plain surfaces, drained by
+    /// [`crate::drain_driven`] in park order. Several guests in one app each
+    /// call this.
     pub fn drive(self, app: &mut rndr_core::App) -> Result<(), GuestError> {
         self.surface.set_wake(rndr_core::frame_wake(app.world()));
-        if !app.world().has_local::<ParkedGuests>() {
-            app.world_mut().insert_local(ParkedGuests(Vec::new()));
-            app.add_system(rndr_core::Schedule::Update, drain_guests);
-        }
-        app.world_mut()
-            .local_mut::<ParkedGuests>()
-            .expect("guest list was just inserted")
-            .0
-            .push(self);
+        crate::drive::park(app, Box::new(self));
         Ok(())
     }
 
@@ -1337,84 +1339,45 @@ impl GuestHandle {
     }
 }
 
-struct ParkedGuests(Vec<GuestHandle>);
-
-struct RestoreGuests<'a> {
-    world: &'a mut rndr_core::World,
-    guests: Vec<GuestHandle>,
-}
-
-impl Drop for RestoreGuests<'_> {
-    fn drop(&mut self) {
-        restore_guests(self.world, std::mem::take(&mut self.guests));
-    }
-}
-
-/// Update system installed by [`GuestHandle::drive`].
-///
-/// Drains every parked guest. A failure is printed and stored on that guest;
-/// the guest stays parked.
-pub fn drain_guests(world: &mut rndr_core::World) {
-    let Some(guests) = take_guests(world) else {
-        return;
-    };
-    let mut guard = RestoreGuests { world, guests };
-    let RestoreGuests { world, guests } = &mut guard;
-    for guest in guests.iter_mut() {
-        if let Err(err) = guest.drain_actions(world) {
+impl crate::drive::Driven for GuestHandle {
+    fn drain(&mut self, world: &mut rndr_core::World) {
+        if let Err(err) = self.drain_actions(world) {
             eprintln!("grapheme-ui guest: {err}");
         }
     }
 }
 
+/// Drain everything parked on `world`.
+#[deprecated(since = "0.4.0", note = "use `drain_driven`; `drive` installs it")]
+pub fn drain_guests(world: &mut rndr_core::World) {
+    crate::drain_driven(world);
+}
+
 /// Borrow the parked guest whose root is `root`.
 ///
-/// The guest is back in the world when this returns, including when `f` panics.
+/// The drive list is back in the world when this returns, including when `f`
+/// panics.
 pub fn with_guest<R>(
     world: &mut rndr_core::World,
     root: rndr_core::Entity,
     f: impl FnOnce(&mut GuestHandle, &mut rndr_core::World) -> R,
 ) -> Result<R, GuestError> {
-    let guests = take_guests(world).ok_or_else(|| {
-        GuestError::one(check::diag(
-            GuestCode::Usage,
-            GuestSeverity::Nudge,
-            "no parked guests; call GuestHandle::drive first",
-            None,
-            None,
-            None,
-        ))
-    })?;
-    let mut guard = RestoreGuests { world, guests };
-    let pos = guard
-        .guests
-        .iter()
-        .position(|guest| guest.root() == root)
-        .ok_or_else(|| {
+    crate::drive::with_driven(world, |guest: &GuestHandle| guest.root() == root, f).map_err(
+        |missing| {
+            let message = match missing {
+                crate::drive::Missing::Empty => "no parked guests; call GuestHandle::drive first",
+                crate::drive::Missing::NoMatch => "no parked guest with that root",
+            };
             GuestError::one(check::diag(
                 GuestCode::Usage,
                 GuestSeverity::Nudge,
-                "no parked guest with that root",
+                message,
                 None,
                 None,
                 None,
             ))
-        })?;
-    let RestoreGuests { world, guests } = &mut guard;
-    Ok(f(&mut guests[pos], world))
-}
-
-fn take_guests(world: &mut rndr_core::World) -> Option<Vec<GuestHandle>> {
-    world
-        .local_mut::<ParkedGuests>()
-        .map(|slot| std::mem::take(&mut slot.0))
-}
-
-fn restore_guests(world: &mut rndr_core::World, guests: Vec<GuestHandle>) {
-    match world.local_mut::<ParkedGuests>() {
-        Some(slot) => slot.0 = guests,
-        None => world.insert_local(ParkedGuests(guests)),
-    }
+        },
+    )
 }
 
 fn kept(diagnostics: Vec<GuestDiagnostic>) -> ReloadReport {

@@ -152,7 +152,7 @@ fn counter_manifest() -> GuestManifest {
             read: AllowList::only(["S.n".into()]),
             write: AllowList::only(["S.n".into()]),
         },
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     }
 }
 
@@ -163,7 +163,7 @@ fn budgets(max_nodes: usize, eval_time: Duration) -> GuestManifest {
             max_nodes,
             ..Budgets::default()
         },
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     }
 }
 
@@ -250,7 +250,7 @@ fn a_disallowed_component_op_or_field_is_a_compile_error_with_help() {
         SLIDER,
         &GuestManifest {
             components: AllowList::only(["text".into(), "layout".into()]),
-            ..GuestManifest::default()
+            ..GuestManifest::standalone()
         },
         None,
     )
@@ -266,7 +266,7 @@ fn a_disallowed_component_op_or_field_is_a_compile_error_with_help() {
         TWO_OPS,
         &GuestManifest {
             ops: AllowList::only(["Inc".into()]),
-            ..GuestManifest::default()
+            ..GuestManifest::standalone()
         },
         None,
     )
@@ -289,7 +289,7 @@ fn a_disallowed_component_op_or_field_is_a_compile_error_with_help() {
                 read: AllowList::only(["S.n".into()]),
                 write: AllowList::only(["S.n".into()]),
             },
-            ..GuestManifest::default()
+            ..GuestManifest::standalone()
         },
         None,
     )
@@ -313,7 +313,7 @@ fn a_capability_violation_keeps_the_last_good_tree() {
         app.world_mut(),
         parent,
         HTTP,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .expect("http is a runtime refusal, not a compile error");
@@ -433,7 +433,7 @@ fn a_runtime_budget_miss_keeps_the_last_good_tree_and_does_not_escalate() {
         app.world_mut(),
         parent,
         COUNTER,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .unwrap();
@@ -498,7 +498,7 @@ fn two_guests_in_one_world_keep_their_own_stores() {
         app.world_mut(),
         parent,
         COUNTER,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .unwrap();
@@ -507,7 +507,7 @@ fn two_guests_in_one_world_keep_their_own_stores() {
         app.world_mut(),
         other,
         &second_source,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .unwrap();
@@ -544,7 +544,7 @@ fn setting_the_host_theme_is_refused_and_roles_still_mount() {
         COUNTER,
         &GuestManifest {
             theme: ThemeGrant::Set,
-            ..GuestManifest::default()
+            ..GuestManifest::standalone()
         },
         None,
     )
@@ -559,7 +559,7 @@ fn setting_the_host_theme_is_refused_and_roles_still_mount() {
         app.world_mut(),
         parent,
         source,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         Some("SettingsApp"),
     )
     .expect("role styles mount against the host theme");
@@ -573,7 +573,7 @@ fn a_lifecycle_miss_and_a_derived_edge_are_wrong_state_nudges() {
         app.world_mut(),
         parent,
         PHASE,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .expect("lifecycle syntax compiles");
@@ -593,7 +593,7 @@ fn a_lifecycle_miss_and_a_derived_edge_are_wrong_state_nudges() {
         app.world_mut(),
         parent,
         COUNTER,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .unwrap();
@@ -673,12 +673,13 @@ fn default_mounts_a_standalone_script_and_locked_grants_nothing_until_asked() {
         app.world_mut(),
         parent,
         COUNTER,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
-    .expect("default allows the host catalog and the program's ops");
+    .expect("standalone allows the host catalog and the program's ops");
     assert_eq!(guest.glyph(), "App");
     assert_eq!(GuestManifest::deny_all(), GuestManifest::locked());
+    assert_eq!(GuestManifest::default(), GuestManifest::locked());
 
     let err = mount_guest(
         app.world_mut(),
@@ -759,7 +760,7 @@ fn glass_panel_mounts_under_a_narrow_manifest_and_logs_the_switch() {
                 write: AllowList::only(["Panel.on".into(), "Panel.level".into()]),
             },
             capabilities: CapabilityGrant::None,
-            ..GuestManifest::default()
+            ..GuestManifest::standalone()
         },
         Some("PanelApp"),
     )
@@ -803,7 +804,7 @@ fn fuel_manifest(max_steps: u64) -> GuestManifest {
             max_steps: Some(max_steps),
             ..Budgets::default()
         },
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     }
 }
 
@@ -894,7 +895,7 @@ fn a_normal_guest_is_unaffected_by_the_default_fuel_budget() {
         app.world_mut(),
         parent,
         LITERAL,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         None,
     )
     .unwrap();
@@ -928,7 +929,7 @@ fn a_fuel_miss_on_reload_restores_the_previous_program() {
         app.world_mut(),
         parent,
         COUNTER,
-        &GuestManifest::default(),
+        &GuestManifest::standalone(),
         Some("App"),
     )
     .unwrap();

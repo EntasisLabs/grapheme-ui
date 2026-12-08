@@ -7,7 +7,7 @@
 //!
 //! # What the default shell allows
 //!
-//! [`Shell::new`] uses [`GuestManifest::default`]:
+//! [`Shell::new`] uses [`GuestManifest::standalone`]:
 //!
 //! - every element in [`crate::AdapterRegistry::standard`], which includes the
 //!   `rndr_view` catalog (`Card`, `Switch`, `Slider`, …);
@@ -60,7 +60,7 @@ impl std::fmt::Debug for Shell {
 }
 
 impl Shell {
-    /// [`SurfaceBuilder::new`] and [`GuestManifest::default`]. See the module docs.
+    /// [`SurfaceBuilder::new`] and [`GuestManifest::standalone`]. See the module docs.
     pub fn new() -> Self {
         Self::with_builder(SurfaceBuilder::new())
     }
@@ -70,7 +70,7 @@ impl Shell {
     pub fn with_builder(builder: SurfaceBuilder) -> Self {
         Self {
             builder,
-            manifest: GuestManifest::default(),
+            manifest: GuestManifest::standalone(),
         }
     }
 

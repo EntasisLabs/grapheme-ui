@@ -41,6 +41,7 @@ mod bridge;
 mod catalog;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+mod drive;
 mod engine;
 mod error;
 mod eval_view;
@@ -55,13 +56,16 @@ pub mod testing;
 #[cfg(any(test, feature = "desktop"))]
 mod watch;
 
+pub use drive::drain_driven;
 pub use engine::{
     CapabilityCall, CapabilityHost, HostCallError, ModuleRegistry, PolicyGuard, SurfaceBuilder,
 };
 pub use error::GraphemeUiError;
 pub use load::{Diagnostic, LoadError, LoadedProgram, format_diagnostic, load_path, load_str};
 pub use rndr_view::{AdapterSet, ElementAdapter};
+#[allow(deprecated)]
+pub use surface::drain_installed;
 pub use surface::{
-    DrainStatus, ERROR_OVERLAY_KEY, GraphemeNode, GraphemeSurface, ProjectedNode, drain_installed,
-    install, with_driven_surface,
+    DrainStatus, ERROR_OVERLAY_KEY, GraphemeNode, GraphemeSurface, ProjectedNode, install,
+    with_driven_surface,
 };
