@@ -86,8 +86,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Clippy (capture)
         run: cargo clippy --locked -p grapheme-ui --all-targets --features capture -- -D warnings
+      - name: Report CPU
+        run: |
+          lscpu | grep 'Model name'
+          grep -o -w -e avx512f -e avx2 /proc/cpuinfo | sort | uniq -c
       - name: PNG goldens
         env:
           WGPU_BACKEND: vulkan
           GOLDEN_REQUIRE_SOFTWARE: "1"
+          # lavapipe JITs to the runner's widest SIMD. AVX-512 runners
+          # rasterize the focus-ring edge differently from AVX2 ones.
+          LP_NATIVE_VECTOR_WIDTH: "256"
         run: cargo test --locked -p grapheme-ui --features capture --test goldens -- --test-threads=1

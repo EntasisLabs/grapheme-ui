@@ -37,7 +37,7 @@ fn manifest() -> GuestManifest {
             write: AllowList::only(["Panel.on".into(), "Panel.level".into()]),
         },
         capabilities: CapabilityGrant::None,
-        ..GuestManifest::default()
+        ..GuestManifest::standalone()
     }
 }
 

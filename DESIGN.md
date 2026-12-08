@@ -20,7 +20,7 @@ Ship **model A** first:
 
 Same `GraphemeSurface` / guest machinery:
 
-- Full app: `shell::Shell` mounts the program as a guest under a padded full-window column. The shell is a host like any other; it only happens to own the window. Its manifest is `GuestManifest::default()` (no host I/O), and a network grant needs an explicit `SurfaceBuilder::policy_guard`.
+- Full app: `shell::Shell` mounts the program as a guest under a padded full-window column. The shell is a host like any other; it only happens to own the window. Its manifest is `GuestManifest::standalone()` (no host I/O), and a network grant needs an explicit `SurfaceBuilder::policy_guard`.
 - Embed: an rndr component owns a parent entity; the surface or guest mounts under it.
 
 This matches rndr’s existing host-slot pattern (markdown slots, structured embeds): the host owns the mount; the guest has no authority over parent history or IO.
@@ -56,7 +56,7 @@ The manifest intersects the host catalog (`SurfaceBuilder` adapters, default `gr
 
 `GraphemeSurface::drive` and `GuestHandle::drive` park onto one drive list of `Driven` trait objects, drained by one Update system, `drain_driven`, in park order. Each item keeps its own drain: a guest still applies budgets, the action log, and derived edges. Any number of guests; one plain surface per world, because `DrainStatus` and `with_driven_surface` address it without a key.
 
-`GuestManifest::default` is the standalone preset (host catalog, all ops, all fields, theme roles, no host I/O). `GuestManifest::locked` / `deny_all` is the preset for an agent-written script in a third-party app: nothing is granted until a `grant_*` helper allows it, including theme roles. `ThemeGrant::Set` stays refused. No current Grapheme syntax writes `UiTheme`.
+`GuestManifest::standalone` is the shell's preset (host catalog, all ops, all fields, theme roles, no host I/O). `GuestManifest::default` is `GuestManifest::locked` / `deny_all`, the preset for an agent-written script in a third-party app: nothing is granted until a `grant_*` helper allows it, including theme roles. `ThemeGrant::Set` stays refused. No current Grapheme syntax writes `UiTheme`.
 
 A reload whose first eval misses a budget rolls the session back to the previous program, its tree and its field values (a `StoreCheckpoint` taken before the reload, so retyped and transient fields are not reset). `ReloadReport::rolled_back` says so, and the diagnostic names the budget.
 
