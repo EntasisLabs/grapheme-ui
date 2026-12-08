@@ -115,7 +115,7 @@ cargo run -p guest-panel
 cargo test -p guest-panel
 ```
 
-`guest-panel` mounts `examples/glass-panel.gr` in a host region and prints a refused script's diagnostics. Several guests can be parked with `GuestHandle::drive`. `GraphemeSurface::drive` is still one surface per world.
+`guest-panel` mounts `examples/glass-panel.gr` in a host region and prints a refused script's diagnostics. Several guests can be parked with `GuestHandle::drive`; they share one drive list with a `GraphemeSurface::drive` surface (still one plain surface per world).
 
 ## UI harness and goldens
 

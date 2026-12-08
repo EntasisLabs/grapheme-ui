@@ -1,7 +1,7 @@
 //! Windowed counter (Milestone 1).
 //!
 //! Opens a native window, mounts `CounterApp`, and drains button clicks
-//! through [`grapheme_ui::drain_installed`] — the same `invoke_action` path
+//! through [`grapheme_ui::drain_driven`] — the same `invoke_action` path
 //! the headless surface uses. Without the `desktop` feature this binary
 //! refuses to start, so default CI stays GPU-free.
 //!

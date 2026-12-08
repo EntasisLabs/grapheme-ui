@@ -4,6 +4,10 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use grapheme_sdk::GraphemeEngine;
+use grapheme_ui::guest::{
+    AllowList, Budgets, CapabilityGrant, DataGrant, GuestManifest, ThemeGrant, mount_guest,
+    with_guest,
+};
 use grapheme_ui::{DrainStatus, GraphemeSurface, GraphemeUiError, install, with_driven_surface};
 use rndr_core::{
     ActivationResult, App, Entity, Input, Layout, PointerButton, Rect, Size, try_activate,
@@ -315,4 +319,68 @@ fn with_driven_surface_restores_the_surface_after_panic() {
         assert_eq!(surface.glyph(), "CounterApp");
     })
     .unwrap();
+}
+
+#[test]
+fn a_surface_and_a_guest_drain_from_one_drive_list() {
+    let mut app = App::new();
+    install(&mut app);
+    let fill = || Layout {
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::column()
+    };
+    let root = app.world_mut().spawn((Layout {
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::row()
+    },));
+    let left = app.world_mut().spawn((fill(),));
+    let right = app.world_mut().spawn((fill(),));
+    rndr_core::set_parent(app.world_mut(), left, root);
+    rndr_core::set_parent(app.world_mut(), right, root);
+    GraphemeSurface::mount(app.world_mut(), left, SOURCE, Some("CounterApp"))
+        .unwrap()
+        .drive(&mut app)
+        .unwrap();
+    let open = GuestManifest {
+        components: AllowList::All,
+        ops: AllowList::All,
+        data: DataGrant::all(),
+        capabilities: CapabilityGrant::None,
+        budgets: Budgets::default(),
+        theme: ThemeGrant::Roles,
+    };
+    let guest = mount_guest(app.world_mut(), right, SOURCE, &open, Some("CounterApp")).unwrap();
+    let guest_root = guest.root();
+    guest.drive(&mut app).unwrap();
+    app.update();
+
+    click_key(&mut app, "/increment");
+    let add_five = with_guest(app.world_mut(), guest_root, |guest, world| {
+        guest
+            .projected_nodes(world)
+            .into_iter()
+            .find(|n| n.key.ends_with("/add_five"))
+            .expect("guest add_five")
+            .entity
+    })
+    .unwrap();
+    let at = center(&app, add_five);
+    click(&mut app, at);
+
+    assert_eq!(label_text(&mut app), "Count: 1 (doubled: 2)");
+    let guest_store = with_guest(app.world_mut(), guest_root, |guest, _| {
+        guest.snapshot().unwrap().revision
+    })
+    .unwrap();
+    assert_eq!(guest_store, 1, "the guest drained its own click");
+
+    let second =
+        GraphemeSurface::mount(app.world_mut(), right, SOURCE, Some("CounterApp")).unwrap();
+    assert!(matches!(
+        second.drive(&mut app),
+        Err(GraphemeUiError::Usage(_))
+    ));
+    with_guest(app.world_mut(), guest_root, |_, _| ()).expect("guest still parked");
 }

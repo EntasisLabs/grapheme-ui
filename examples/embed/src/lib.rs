@@ -2,7 +2,7 @@
 //!
 //! The host owns the window, the title, and its own button. The guest is a
 //! [`grapheme_ui::GraphemeSurface`] under that shell. Guest clicks are applied
-//! by [`grapheme_ui::drain_installed`], which routes the guest button by
+//! by [`grapheme_ui::drain_driven`], which routes the guest button by
 //! entity. Command tokens are a deprecated shim and are not globally unique.
 //! This host never names an action id.
 //!
@@ -112,7 +112,7 @@ pub fn click_host(app: &mut App) {
 /// Activate the guest button whose visible name is `label`.
 ///
 /// The name is the button's access label (`Increment`, `Add 5`), not a
-/// Grapheme action id. Dispatch is still [`grapheme_ui::drain_installed`].
+/// Grapheme action id. Dispatch is still [`grapheme_ui::drain_driven`].
 pub fn click_guest(app: &mut App, label: &str) {
     let entity = guest_button(app, label);
     let at = center(app, entity);
