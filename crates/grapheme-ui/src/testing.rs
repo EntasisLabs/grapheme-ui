@@ -303,7 +303,7 @@ impl Harness {
     ///
     /// The surface is out of the world for `f` and is put back afterwards,
     /// including when `f` panics. Do not call [`GraphemeSurface::drive`] or
-    /// [`crate::drain_installed`] from `f`. A later worker-thread session can
+    /// [`crate::drain_driven`] from `f`. A later worker-thread session can
     /// wait for the snapshot inside this method; `f` still sees a settled surface.
     pub fn with_surface<R>(
         &mut self,
