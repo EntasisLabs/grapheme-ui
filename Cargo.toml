@@ -44,13 +44,11 @@ grapheme-artifact = { git = "https://github.com/EntasisLabs/grapheme", rev = "e3
 # on Grapheme; Grapheme never depends on rndr or this crate.
 # Headless tests use rndr_core + rndr_ui + rndr_view only (no GPU).
 #
-# TODO: switch every rndr crate below back to crates.io once `rndr_view` is
-# published. It is `publish = false` (rndr PR #184, merged at b163933). Every
-# rndr crate this workspace uses is pinned to that same git rev — mixing a
+# Every rndr crate must come from the same source and version: mixing a
 # crates.io rndr with a git rndr_view duplicates types and breaks.
-rndr_core = { git = "https://github.com/EntasisLabs/rndr", rev = "b1639338507decfb74d91e3cdfda6e47d0d7e50c", version = "0.9.0", package = "rndr_core" }
-rndr_ui = { git = "https://github.com/EntasisLabs/rndr", rev = "b1639338507decfb74d91e3cdfda6e47d0d7e50c", version = "0.9.0", package = "rndr_ui" }
-rndr_view = { git = "https://github.com/EntasisLabs/rndr", rev = "b1639338507decfb74d91e3cdfda6e47d0d7e50c", version = "0.9.0", package = "rndr_view" }
+rndr_core = { version = "0.9.0", package = "rndr_core" }
+rndr_ui = { version = "0.9.0", package = "rndr_ui" }
+rndr_view = { version = "0.9.0", package = "rndr_view" }
 # Window loop. Off unless a host enables grapheme-ui's `desktop` feature.
-rndr = { git = "https://github.com/EntasisLabs/rndr", rev = "b1639338507decfb74d91e3cdfda6e47d0d7e50c", version = "0.9.0", default-features = false }
-rndr_render = { git = "https://github.com/EntasisLabs/rndr", rev = "b1639338507decfb74d91e3cdfda6e47d0d7e50c", version = "0.9.0", default-features = false }
+rndr = { version = "0.9.0", default-features = false }
+rndr_render = { version = "0.9.0", default-features = false }
