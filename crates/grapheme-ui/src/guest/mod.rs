@@ -44,10 +44,11 @@
 //!
 //! # Open questions
 //!
-//! * **Derived edges.** The compiler records a field's state machine and the
-//!   runtime rejects an edge that is not in it (`invalid_transition`, reported
-//!   as [`GuestCode::WrongState`]). It does not record "this op is legal only
-//!   from state S". [`DerivedEdges`] is the extension point. No syntax was added.
+//! * **Derived edges.** The compiler infers, from each op's transitions, the
+//!   lifecycle states it can run from, and the runtime refuses an invoke from
+//!   any other state before it runs (`invalid_transition`, reported as
+//!   [`GuestCode::WrongState`]). No syntax was added. [`DerivedEdges`] is for
+//!   host rules on top of that.
 //! * **Several guests.** [`GuestHandle::drive`] and
 //!   [`crate::GraphemeSurface::drive`] park onto one drive list, drained by
 //!   [`crate::drain_driven`]. Each item drains with its own policy, so a guest
@@ -492,10 +493,10 @@ pub struct ReloadReport {
     pub diagnostics: Vec<GuestDiagnostic>,
 }
 
-/// Ops that are legal only from a proven lifecycle state.
+/// Host rules for when an op may run, on top of the program's own.
 ///
-/// The pinned compiler does not attach that fact to an op. [`AllowDerivedEdges`]
-/// allows every op the manifest already accepted. A host can replace it with
+/// The compiler already records the lifecycle states each op can run from, and
+/// the runtime refuses the rest. [`AllowDerivedEdges`] adds nothing to that. A host can replace it with
 /// [`GuestHandle::set_derived_edges`]. A refusal is [`GuestCode::WrongState`]
 /// and does not run the invoke. This is not a syntax change.
 pub trait DerivedEdges: Send + Sync {

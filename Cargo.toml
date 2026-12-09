@@ -24,8 +24,9 @@ thiserror = "1"
 notify = "6.1.1"
 
 # Language runtime: View IR + headless app session (RFC-0007). No renderer.
-# Pinned to the grapheme#62 merge (e372452, StringInterner::len/heap_bytes and
-# EvalTree::interner), which includes #61 (StoreSession::checkpoint/restore),
+# Pinned to the grapheme#64 head (2de7620: MirFunction::from_states, inferred
+# lifecycle source states) on top of the #62 merge (StringInterner::len/heap_bytes
+# and EvalTree::interner), which includes #61 (StoreSession::checkpoint/restore),
 # #60 (interpreter fuel) and #59 (typed store values, set_export_ir, typed view
 # tree).
 # When a release publishes the typed tree, set_export_ir, typed store values,
@@ -33,11 +34,11 @@ notify = "6.1.1"
 # grapheme-artifact 0.5.0 comes in transitively. grapheme-sdk stays on the slim
 # feature. grapheme-runtime defaults are off so its default `stage-b` feature
 # does not pull grapheme-aot-container.
-grapheme-sdk = { git = "https://github.com/EntasisLabs/grapheme", rev = "e372452206820c73fabd9e8ba2bc0f7bc3dfbd98", version = "0.11.0", default-features = false, features = ["slim"] }
-grapheme-runtime = { git = "https://github.com/EntasisLabs/grapheme", rev = "e372452206820c73fabd9e8ba2bc0f7bc3dfbd98", version = "0.11.0", default-features = false }
+grapheme-sdk = { git = "https://github.com/EntasisLabs/grapheme", rev = "2de76206802d0e6cc6943b8736b686ef6746552f", version = "0.11.0", default-features = false, features = ["slim"] }
+grapheme-runtime = { git = "https://github.com/EntasisLabs/grapheme", rev = "2de76206802d0e6cc6943b8736b686ef6746552f", version = "0.11.0", default-features = false }
 # Same pin as the SDK. Guest checks walk the MIR envelope (`ArtifactEnvelope`),
 # which the SDK returns but does not re-export.
-grapheme-artifact = { git = "https://github.com/EntasisLabs/grapheme", rev = "e372452206820c73fabd9e8ba2bc0f7bc3dfbd98", version = "0.5.0" }
+grapheme-artifact = { git = "https://github.com/EntasisLabs/grapheme", rev = "2de76206802d0e6cc6943b8736b686ef6746552f", version = "0.5.0" }
 
 # Renderer: opt-in at the *application* Cargo.toml (model A). This bridge is
 # the only crate that depends on both Grapheme and rndr. rndr never depends

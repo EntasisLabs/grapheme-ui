@@ -586,6 +586,12 @@ fn a_lifecycle_miss_and_a_derived_edge_are_wrong_state_nudges() {
     assert_eq!(again.diagnostics[0].code, GuestCode::WrongState);
     assert_eq!(again.diagnostics[0].severity, GuestSeverity::Nudge);
     assert!(again.to_string().contains("help:"), "{again}");
+    assert!(
+        again
+            .to_string()
+            .contains("'Go' cannot run while 'mode' is 'busy'; it runs from idle"),
+        "the compiler's inferred edge refuses it before it runs: {again}"
+    );
     assert_eq!(content(&guest), "go");
 
     let (mut app, parent) = host();
