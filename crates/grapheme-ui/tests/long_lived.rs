@@ -6,10 +6,11 @@
 //! prints one line:
 //!
 //! - `ms_op`: mean wall time per op over the last step;
-//! - `strings` / `intern_bytes`: the session string table
-//!   (`StringInterner::len` / `heap_bytes`), which every snapshot shares;
-//! - `estimate`: what the `intern_bytes` budget measures today, the realized
-//!   tree's key, role, element, prop-name and string-prop lengths;
+//! - `strings` / `intern_bytes`: the latest tree's own string table
+//!   (`StringInterner::own_len` / `heap_bytes`), what the `intern_bytes`
+//!   budget measures;
+//! - `program_bytes`: the frozen program table every tree shares
+//!   (`StringInterner::base_heap_bytes`);
 //! - `nodes`: realized tree size;
 //! - `live_kib`: heap still allocated by the process, from a counting allocator.
 //!
@@ -76,7 +77,7 @@ fn feed_source(rows: usize) -> String {
 struct Sample {
     strings: usize,
     intern_bytes: usize,
-    estimate: usize,
+    program_bytes: usize,
     nodes: usize,
 }
 
@@ -84,20 +85,10 @@ fn sample(harness: &mut Harness) -> Sample {
     harness
         .with_surface(|surface, _| {
             let tree = &surface.snapshot().expect("snapshot").tree;
-            let mut estimate = 0usize;
-            for node in tree.nodes() {
-                estimate += node.key(tree).len();
-                estimate += node.role(tree).map_or(0, str::len);
-                estimate += node.prim(tree).map_or(0, str::len);
-                for (name, value) in node.props.iter() {
-                    estimate += tree.resolve(name).len();
-                    estimate += value.as_str(tree).map_or(0, str::len);
-                }
-            }
             Sample {
-                strings: tree.interner().len(),
+                strings: tree.interner().own_len(),
                 intern_bytes: tree.interner().heap_bytes(),
-                estimate,
+                program_bytes: tree.interner().base_heap_bytes(),
                 nodes: tree.len(),
             }
         })
@@ -116,8 +107,8 @@ fn run(
         let s = sample(harness);
         let live_kib = LIVE.load(Ordering::Relaxed) / 1024;
         eprintln!(
-            "{workload} ops={done} ms_op={ms_op:.3} strings={} intern_bytes={} estimate={} nodes={} live_kib={live_kib}",
-            s.strings, s.intern_bytes, s.estimate, s.nodes
+            "{workload} ops={done} ms_op={ms_op:.3} strings={} intern_bytes={} program_bytes={} nodes={} live_kib={live_kib}",
+            s.strings, s.intern_bytes, s.program_bytes, s.nodes
         );
     };
     print(harness, 0, 0.0);

@@ -230,15 +230,31 @@ fn an_allowed_script_mounts_runs_and_records_the_action_log() {
     let log = guest.action_log();
     assert_eq!(log.len(), 1);
     assert_eq!(log[0].action, "Inc");
-    assert_eq!(log[0].from_state.as_ref().unwrap()["n"], json!(0));
-    assert_eq!(log[0].to_state.as_ref().unwrap()["n"], json!(1));
+    assert_eq!(log[0].revision, Some(1));
+    assert_eq!(log[0].diff["n"], json!([0, 1]));
+    assert_eq!(
+        log[0].diff.len(),
+        1,
+        "only changed fields: {:?}",
+        log[0].diff
+    );
+
+    guest.set_action_log_capacity(2);
+    for _ in 0..4 {
+        let id = expose_id(&guest, "Inc");
+        guest.invoke_action(app.world_mut(), &id).unwrap();
+    }
+    let log = guest.action_log();
+    assert_eq!(log.len(), 2, "the ring keeps the latest");
+    assert_eq!(log[0].diff["n"], json!([3, 4]));
+    assert_eq!(log[1].diff["n"], json!([4, 5]));
 
     let stale = guest
         .invoke_action(app.world_mut(), "not-an-action")
         .unwrap_err();
     assert_eq!(stale.diagnostics[0].code, GuestCode::StaleAction);
     assert!(stale.to_string().contains("help:"), "{stale}");
-    assert_eq!(content(&guest), "1");
+    assert_eq!(content(&guest), "5");
 }
 
 #[test]
@@ -375,6 +391,33 @@ fn a_first_mount_overrun_shows_only_the_overlay() {
     );
     assert_eq!(guest.diagnostics()[0].code, GuestCode::Budget);
     assert_eq!(guest.diagnostics()[0].severity, GuestSeverity::Nudge);
+}
+
+#[test]
+fn intern_bytes_measures_the_trees_own_strings() {
+    let manifest = |limit| GuestManifest {
+        budgets: Budgets {
+            intern_bytes: Some(limit),
+            ..Budgets::default()
+        },
+        ..GuestManifest::standalone()
+    };
+    let (mut app, parent) = host();
+    let roomy = mount_guest(app.world_mut(), parent, COUNTER, &manifest(1 << 20), None).unwrap();
+    let own = roomy
+        .snapshot()
+        .expect("accepted")
+        .tree
+        .interner()
+        .heap_bytes();
+    assert!(own > 0, "the tree computes strings");
+
+    let (mut app, parent) = host();
+    let tight = mount_guest(app.world_mut(), parent, COUNTER, &manifest(own - 1), None).unwrap();
+    assert!(tight.snapshot().is_none());
+    let banner = overlay(&tight, app.world()).unwrap();
+    assert!(banner.contains("intern_bytes"), "{banner}");
+    assert!(banner.contains(&own.to_string()), "{banner}");
 }
 
 #[test]
@@ -871,8 +914,7 @@ fn glass_panel_mounts_under_a_narrow_manifest_and_logs_the_switch() {
     let log = guest.action_log();
     assert_eq!(log.len(), 1, "{log:?}");
     assert_eq!(log[0].action, "SetOn");
-    assert_eq!(log[0].to_state.as_ref().unwrap()["on"], json!(true));
-    assert_eq!(log[0].from_state.as_ref().unwrap()["on"], json!(false));
+    assert_eq!(log[0].diff["on"], json!([false, true]));
 }
 
 fn fuel_manifest(max_steps: u64) -> GuestManifest {
