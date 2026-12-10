@@ -57,9 +57,13 @@
 //! * **Theme.** Guests resolve style roles through the host `UiTheme`.
 //!   [`ThemeGrant::Set`] is refused: no current Grapheme syntax writes that
 //!   resource, and this crate will not invent a side channel.
-//! * **Intern bytes.** When set, the budget is the summed length of realized
-//!   keys, roles, element names, and string props. It is not the session intern
-//!   pool, which does not expose a size. Unset skips the walk.
+//! * **Intern bytes.** When set, the budget is the heap size of the strings
+//!   the eval computed: the tree's own string table
+//!   (`StringInterner::heap_bytes`). The program's frozen strings are shared
+//!   and not counted.
+//! * **Action log.** [`GuestHandle::action_log`] keeps the latest
+//!   [`ACTION_LOG_CAPACITY`] actions, each with its commit's field diff.
+//!   [`GuestHandle::set_action_log_capacity`] changes the window.
 //! * **Revisions per second.** When set, each guest eval counts, including ones
 //!   that were discarded. Over the limit, that snapshot is not projected.
 
@@ -174,7 +178,8 @@ pub struct Budgets {
     pub eval_time: Duration,
     /// Realized [`grapheme_runtime::EvalTree`] node count, checked after the eval.
     pub max_nodes: usize,
-    /// Optional estimate of realized string bytes. See the module docs.
+    /// Optional cap on the heap bytes of one eval's computed strings. See the
+    /// module docs.
     pub intern_bytes: Option<usize>,
     /// Optional cap on guest evals in the last second, including discarded ones.
     pub revisions_per_second: Option<u32>,
@@ -459,21 +464,25 @@ impl std::fmt::Display for GuestError {
 
 impl std::error::Error for GuestError {}
 
+/// How many actions [`GuestHandle::action_log`] keeps by default.
+pub const ACTION_LOG_CAPACITY: usize = 256;
+
 /// One action the guest ran, for the host and the agent that wrote the script.
 ///
 /// `args` are the action's bound arguments plus the event payload, when this
-/// invoke had one. `from_state` and `to_state` are the store object around the
-/// commit when the session can snapshot it. Replay and undo are out of scope.
+/// invoke had one. `diff` is the commit's `field: [old, new]` changes, so a
+/// record costs what the action changed, not the whole store. Replay and undo
+/// are out of scope.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ActionRecord {
     /// Mutation or task name (`SetOn`, not the opaque action id).
     pub action: String,
     /// Bound arguments and the event payload.
     pub args: JsonValue,
-    /// Store fields before the commit.
-    pub from_state: Option<JsonValue>,
-    /// Store fields after the commit.
-    pub to_state: Option<JsonValue>,
+    /// Revision the action committed, or `None` when it committed nothing.
+    pub revision: Option<u64>,
+    /// `field: [old, new]` for every field the commit changed.
+    pub diff: JsonMap<String, JsonValue>,
 }
 
 /// Result of [`GuestHandle::reload`].
@@ -534,7 +543,8 @@ pub struct GuestHandle {
     surface: GraphemeSurface,
     live: Arc<Live>,
     manifest: GuestManifest,
-    log: Vec<ActionRecord>,
+    log: VecDeque<ActionRecord>,
+    log_capacity: usize,
     last_notes: Vec<GuestDiagnostic>,
     file: Option<String>,
     allowed: Vec<String>,
@@ -768,7 +778,8 @@ fn mount_with(
         surface,
         live,
         manifest: manifest.clone(),
-        log: Vec::new(),
+        log: VecDeque::new(),
+        log_capacity: ACTION_LOG_CAPACITY,
         last_notes: Vec::new(),
         file: file_owned,
         allowed,
@@ -837,9 +848,20 @@ impl GuestHandle {
         &self.last_notes
     }
 
-    /// Actions this guest has committed, oldest first.
-    pub fn action_log(&self) -> &[ActionRecord] {
+    /// The latest actions this guest ran, oldest first. Holds at most
+    /// [`ACTION_LOG_CAPACITY`] unless [`Self::set_action_log_capacity`]
+    /// changed it.
+    pub fn action_log(&self) -> &VecDeque<ActionRecord> {
         &self.log
+    }
+
+    /// Keep at most `capacity` actions, dropping the oldest now if there are
+    /// more. `0` turns the log off.
+    pub fn set_action_log_capacity(&mut self, capacity: usize) {
+        self.log_capacity = capacity;
+        while self.log.len() > capacity {
+            self.log.pop_front();
+        }
     }
 
     /// The manifest this guest was mounted with. [`Self::set_budgets`] updates it.
@@ -1234,27 +1256,31 @@ impl GuestHandle {
         state: &mut Option<JsonValue>,
         commit: &StoreCommit,
     ) {
-        let (from_state, to_state) = match state {
-            Some(current) => {
-                let from = current.clone();
-                if let Some(revision) = &commit.committed
-                    && let Some(object) = current.as_object_mut()
-                {
-                    for (field, change) in &revision.diff {
-                        if let Some(new) = change.as_array().and_then(|pair| pair.get(1)) {
-                            object.insert(field.clone(), new.clone());
-                        }
-                    }
+        // Derived edges check the next action against this state.
+        if let Some(revision) = &commit.committed
+            && let Some(object) = state.as_mut().and_then(JsonValue::as_object_mut)
+        {
+            for (field, change) in &revision.diff {
+                if let Some(new) = change.as_array().and_then(|pair| pair.get(1)) {
+                    object.insert(field.clone(), new.clone());
                 }
-                (Some(from), Some(current.clone()))
             }
-            None => (None, None),
-        };
-        self.log.push(ActionRecord {
+        }
+        if self.log_capacity == 0 {
+            return;
+        }
+        if self.log.len() >= self.log_capacity {
+            self.log.pop_front();
+        }
+        self.log.push_back(ActionRecord {
             action,
             args,
-            from_state,
-            to_state,
+            revision: commit.committed.as_ref().map(|rev| rev.revision),
+            diff: commit
+                .committed
+                .as_ref()
+                .map(|rev| rev.diff.clone())
+                .unwrap_or_default(),
         });
     }
 

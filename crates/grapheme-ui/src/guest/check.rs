@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use grapheme_artifact::ArtifactEnvelope;
 use grapheme_artifact::mir::{MirFunction, MirInst, MirProgram, MirView, MirViewNode};
-use grapheme_runtime::{AppSnapshot, CapabilityCall, EvalTree, FuelExhausted, FuelStop};
+use grapheme_runtime::{AppSnapshot, CapabilityCall, FuelExhausted, FuelStop};
 use serde_json::Value as JsonValue;
 
 use super::{
@@ -168,7 +168,7 @@ pub(super) fn assess_budget(
         ));
     }
     if let Some(limit) = budgets.intern_bytes {
-        let observed = estimate_intern_bytes(&snapshot.tree);
+        let observed = snapshot.tree.interner().heap_bytes();
         if observed > limit {
             out.push(budget_diag(
                 "intern_bytes",
@@ -755,26 +755,6 @@ fn budget_diag(
         file,
         None,
     )
-}
-
-fn estimate_intern_bytes(tree: &EvalTree) -> usize {
-    let mut total = 0usize;
-    for node in tree.nodes() {
-        total = total.saturating_add(node.key(tree).len());
-        if let Some(role) = node.role(tree) {
-            total = total.saturating_add(role.len());
-        }
-        if let Some(prim) = node.prim(tree) {
-            total = total.saturating_add(prim.len());
-        }
-        for (name, value) in node.props.iter() {
-            total = total.saturating_add(tree.resolve(name).len());
-            if let Some(text) = value.as_str(tree) {
-                total = total.saturating_add(text.len());
-            }
-        }
-    }
-    total
 }
 
 fn format_duration(duration: Duration) -> String {
