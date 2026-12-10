@@ -611,6 +611,78 @@ fn a_lifecycle_miss_and_a_derived_edge_are_wrong_state_nudges() {
     assert_eq!(content(&guest), "0");
 }
 
+const EMPTY_BATCH: &str = r#"
+enum Mode { idle, busy }
+state_machine Work on Mode {
+  transition idle -> busy
+  terminal busy
+}
+state S {
+  mode: Mode = idle
+  pending: [String] = []
+  finished: Bool = false
+}
+iterator Mark on S @loop(each: "$state.pending") {
+  transition $mode -> busy
+}
+task Finish on S {
+  call Mark
+  apply { finished: true }
+}
+view V on S { Text("{$mode} {$finished}") }
+glyph App on S { expose Finish V }
+"#;
+
+#[test]
+fn an_empty_each_loop_does_not_refuse_the_write_after_it() {
+    let run = |mode: &str, pending: &str| {
+        let source = EMPTY_BATCH
+            .replace("mode: Mode = idle", &format!("mode: Mode = {mode}"))
+            .replace(
+                "pending: [String] = []",
+                &format!("pending: [String] = {pending}"),
+            );
+        let (mut app, parent) = host();
+        let mut guest = mount_guest(
+            app.world_mut(),
+            parent,
+            &source,
+            &GuestManifest::standalone(),
+            None,
+        )
+        .unwrap_or_else(|err| panic!("compile {mode} {pending}: {err}"));
+        let result = guest.invoke_action(app.world_mut(), &expose_id(&guest, "Finish"));
+        (
+            result.map(|_| ()).map_err(|err| err.to_string()),
+            content(&guest),
+        )
+    };
+
+    let (result, after) = run("busy", "[]");
+    assert!(
+        result.is_ok(),
+        "an empty batch must not refuse Finish: after={after} err={result:?}"
+    );
+    assert_eq!(
+        after, "busy true",
+        "the skipped body leaves mode, and finished is set: {after}"
+    );
+
+    let (result, after) = run("idle", "[]");
+    assert!(result.is_ok(), "idle empty: after={after} err={result:?}");
+    assert_eq!(
+        after, "idle true",
+        "zero iterations do not transition: {after}"
+    );
+
+    let (result, after) = run("idle", "[\"a\"]");
+    assert!(result.is_ok(), "one item: after={after} err={result:?}");
+    assert_eq!(
+        after, "busy true",
+        "a non-empty list still runs the body: {after}"
+    );
+}
+
 const WIDE: &str = r#"
 state S {
   n: Int = 0
