@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+Depends on grapheme 0.12.0 (`grapheme-artifact` 0.6.0) and rndr 0.9.0 from crates.io. grapheme is no longer a git dependency.
+
 ### Added
 
 - **Long-lived session benchmarks.** `tests/long_lived.rs` (ignored, release) runs thousands of clicks, keystrokes, feed likes and dev reloads through `Shell::new`, and every step prints time per op, the session string table's `len` and `heap_bytes`, the current `intern_bytes` estimate, node count and live heap from a counting allocator. Plain-surface variants separate the guest path's cost. grapheme is pinned to `e372452`, the [grapheme#62](https://github.com/EntasisLabs/grapheme/pull/62) merge.
@@ -24,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **grapheme 0.12.0 from crates.io.** `grapheme-sdk` (`slim`), `grapheme-runtime` (defaults off) and `grapheme-artifact` 0.6.0 replace the git pin `b722532`. grapheme 0.12.0 contains every commit the pin named, plus [grapheme#66](https://github.com/EntasisLabs/grapheme/pull/66) catalog prop types, [grapheme#67](https://github.com/EntasisLabs/grapheme/pull/67) statement-body `let`/`throws`, and SurrealDB 4.1.0. No call sites changed.
 - **Action log is a ring of field diffs.** `GuestHandle::action_log` keeps the latest `ACTION_LOG_CAPACITY` (256) actions; `set_action_log_capacity` changes that, and `0` turns it off. `ActionRecord.from_state` / `to_state` are replaced by `revision` and `diff` (the commit's `field: [old, new]`), so a click on a 500-row feed no longer copies the store twice. Breaking.
 - **`intern_bytes` measures the tree's own strings.** The budget is now `StringInterner::heap_bytes` of the evaluated tree's table, the strings that eval computed, instead of an estimate summed over realized keys and props. The program's frozen strings are not counted. grapheme is pinned to `b722532`, the [grapheme#65](https://github.com/EntasisLabs/grapheme/pull/65) merge commit, which contains the [grapheme#63](https://github.com/EntasisLabs/grapheme/pull/63) merge (`adeea97`: frozen program strings, a string table per tree, `Arc<str>` store strings, 1024-revision log); `tests/long_lived.rs` now prints the tree's own table and the shared program table.
 - **Derived edges come from the compiler.** grapheme is pinned to `b722532`, the [grapheme#65](https://github.com/EntasisLabs/grapheme/pull/65) merge commit, which contains the [grapheme#64](https://github.com/EntasisLabs/grapheme/pull/64) merge. The compiler infers each op's legal lifecycle source states (`MirFunction::from_states`) and refuses an invoke from any other state before it runs. A guest sees that as `GuestCode::WrongState`, like any `invalid_transition`; a task makes no capability call first. An `@loop(each:)` may run zero times, so a transition that lives only in that body does not refuse the caller when the list is empty. `DerivedEdges` stays for host rules on top; `AllowDerivedEdges` adds none.
