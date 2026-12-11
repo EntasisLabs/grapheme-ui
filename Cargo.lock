@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "counter"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "counter-desktop"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -733,7 +733,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "embed"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -1085,8 +1085,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-artifact"
-version = "0.5.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=b7225325c3b3b3494913638c742be95b39a9fb4f#b7225325c3b3b3494913638c742be95b39a9fb4f"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32ce02bb89f4a239ebe511d9cfa74d2e9c9732c48652f88a4df42c3a72136eb3"
 dependencies = [
  "hex",
  "serde",
@@ -1097,8 +1098,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-compiler"
-version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=b7225325c3b3b3494913638c742be95b39a9fb4f#b7225325c3b3b3494913638c742be95b39a9fb4f"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74a4b8d45a6e2f7704f687268b55b83e41a22a131ecb1ab485c5cb2f6a14c075"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1111,8 +1113,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-runtime"
-version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=b7225325c3b3b3494913638c742be95b39a9fb4f#b7225325c3b3b3494913638c742be95b39a9fb4f"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fec072de9a977994d5f1d8ac50d8b3ca0d835caaea3e9fdfa0569dbaf5b7d86b"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1125,8 +1128,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-sdk"
-version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=b7225325c3b3b3494913638c742be95b39a9fb4f#b7225325c3b3b3494913638c742be95b39a9fb4f"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a120a30b1e3835f67cae78d632f66afe86c08d2cf63055b7f9d72fdf11807c97"
 dependencies = [
  "grapheme-artifact",
  "grapheme-compiler",
@@ -1141,20 +1145,22 @@ dependencies = [
 
 [[package]]
 name = "grapheme-signatures"
-version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=b7225325c3b3b3494913638c742be95b39a9fb4f#b7225325c3b3b3494913638c742be95b39a9fb4f"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46eeca11a0ee76fbba1e323449146133a899ef4a000566ba1ff516800a54e232"
 
 [[package]]
 name = "grapheme-stdlib"
-version = "0.11.0"
-source = "git+https://github.com/EntasisLabs/grapheme?rev=b7225325c3b3b3494913638c742be95b39a9fb4f#b7225325c3b3b3494913638c742be95b39a9fb4f"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d74671acc1413d47a39011eae863966773e155329836c5853c6a1b0a79ed3b6"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "grapheme-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "grapheme-artifact",
  "grapheme-runtime",
@@ -1173,14 +1179,14 @@ dependencies = [
 
 [[package]]
 name = "grapheme-ui-cli"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "grapheme-ui",
 ]
 
 [[package]]
 name = "guest-panel"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -2175,7 +2181,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3829,7 +3835,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

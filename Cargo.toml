@@ -10,38 +10,28 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/EntasisLabs/grapheme-ui"
 rust-version = "1.95"
 
 [workspace.dependencies]
-grapheme-ui = { path = "crates/grapheme-ui", version = "0.3.1" }
+grapheme-ui = { path = "crates/grapheme-ui", version = "0.4.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "1"
 notify = "6.1.1"
 
 # Language runtime: View IR + headless app session (RFC-0007). No renderer.
-# Pinned to the grapheme#65 merge commit (b722532: the #63/#64 build fix in
-# check_from_states, and empty @loop(each:) source states). That merge contains
-# the #64 merge (a3359e2: inferred lifecycle source states,
-# MirFunction::from_states) and the #63 merge (adeea97: frozen program
-# strings, a string table per tree, Arc<str> store strings, a capped revision
-# log), which includes the #62 merge (StringInterner::len/heap_bytes and
-# EvalTree::interner), #61 (StoreSession::checkpoint/restore), #60 (interpreter
-# fuel) and #59 (typed store values, set_export_ir, typed view tree).
-# When a release publishes the typed tree, set_export_ir, typed store values,
-# and fuel, replace the git dependency with the crates.io version.
-# grapheme-artifact 0.5.0 comes in transitively. grapheme-sdk stays on the slim
-# feature. grapheme-runtime defaults are off so its default `stage-b` feature
-# does not pull grapheme-aot-container.
-grapheme-sdk = { git = "https://github.com/EntasisLabs/grapheme", rev = "b7225325c3b3b3494913638c742be95b39a9fb4f", version = "0.11.0", default-features = false, features = ["slim"] }
-grapheme-runtime = { git = "https://github.com/EntasisLabs/grapheme", rev = "b7225325c3b3b3494913638c742be95b39a9fb4f", version = "0.11.0", default-features = false }
-# Same pin as the SDK. Guest checks walk the MIR envelope (`ArtifactEnvelope`),
-# which the SDK returns but does not re-export.
-grapheme-artifact = { git = "https://github.com/EntasisLabs/grapheme", rev = "b7225325c3b3b3494913638c742be95b39a9fb4f", version = "0.5.0" }
+# grapheme 0.12.0 from crates.io. grapheme-sdk stays on the slim feature.
+# grapheme-runtime defaults are off so its default `stage-b` feature does not
+# pull grapheme-aot-container.
+grapheme-sdk = { version = "0.12.0", default-features = false, features = ["slim"] }
+grapheme-runtime = { version = "0.12.0", default-features = false }
+# Guest checks walk the MIR envelope (`ArtifactEnvelope`), which the SDK
+# returns but does not re-export. grapheme 0.12.0 uses artifact 0.6.0.
+grapheme-artifact = { version = "0.6.0" }
 
 # Renderer: opt-in at the *application* Cargo.toml (model A). This bridge is
 # the only crate that depends on both Grapheme and rndr. rndr never depends
