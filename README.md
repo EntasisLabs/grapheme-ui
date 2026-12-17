@@ -200,6 +200,13 @@ cargo test -p grapheme-ui --test html
 UPDATE_HTML=1 cargo test -p grapheme-ui --test html
 ```
 
+`examples/site/landing.gr` is the grapheme-lang.org landing page in this catalog. `scripts/site-build.sh` writes `site-out/index.html` with the live title, description, canonical URL, and Open Graph tags. `examples/site/GAPS.md` lists what the page cannot express. The counter on that page exposes `Increment` and stamps `data-gr-key`; the static document does not run the click.
+
+```sh
+scripts/site-build.sh
+python3 -m http.server -d site-out 8000
+```
+
 ## Status
 
 Vertical slice: headless mount of `CounterApp`, projected node keys/roles, surface invoke parity with the headless Grapheme session, a desktop runner that drains real button activations, an access-tree check that buttons and labels keep rndr's roles, and an embed demo where an rndr host mounts the guest. The rndr facade re-export (model B) stays deferred: it would be an optional feature in the rndr repo, and rndr would depend only on this crate.
