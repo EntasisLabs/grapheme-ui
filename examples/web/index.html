@@ -6,27 +6,49 @@
   <title>GraphemeUI — Counter</title>
   <link rel="icon" href="data:,">
   <style>
-    body { margin: 0; padding: 24px; font: 14px system-ui, sans-serif; background: #e7e9ee; }
-    #rndr { display: block; outline: none; }
+    body { margin: 0; padding: 24px; font: 14px system-ui, sans-serif; background: #e7e9ee; color: #1c1e24; }
+    #stage { position: relative; width: min(420px, 100%); }
+    #rndr { display: block; width: 100%; outline: none; background: #f4f5f7; border-radius: 12px; }
+    #fallback {
+      display: none;
+      margin: 0;
+      padding: 16px 18px;
+      max-width: 28rem;
+      color: #1c1e24;
+      background: #f7f8fb;
+      border: 1px solid #d5d8e0;
+      border-radius: 12px;
+      box-shadow: 0 1px 2px rgba(20, 24, 40, 0.06);
+      line-height: 1.45;
+    }
+    #fallback.show { display: block; }
     #status { margin-top: 12px; color: #555; }
   </style>
 </head>
 <body>
-  <canvas id="rndr" tabindex="0"></canvas>
-  <div id="status">Loading…</div>
+  <div id="stage">
+    <canvas id="rndr" tabindex="0"></canvas>
+    <p id="fallback">Graphics aren’t available in this browser. The rest of this page still works.</p>
+  </div>
+  <p id="status">Loading…</p>
   <script type="module">
     const status = document.getElementById("status");
-    if (!navigator.gpu) {
-      status.textContent = "This browser has no WebGPU (navigator.gpu is missing).";
-    } else {
+    const canvas = document.getElementById("rndr");
+    const fallback = document.getElementById("fallback");
+
+    function showFallback(message) {
+      canvas.hidden = true;
+      fallback.classList.add("show");
+      if (message) status.textContent = message;
+    }
+
+    try {
       const { default: init, start } = await import("./pkg/counter_web.js");
-      init().then(
-        () => {
-          start();
-          status.textContent = "Running.";
-        },
-        (err) => { status.textContent = "Failed: " + err; },
-      );
+      await init();
+      await start();
+      status.textContent = "Running.";
+    } catch (err) {
+      showFallback(String(err));
     }
   </script>
 </body>
