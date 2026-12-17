@@ -307,7 +307,7 @@ fn an_unmapped_element_keeps_its_children_and_key() {
     let tree = EvalTree::from_json(&serde_json::json!({
         "$ir": "grapheme-ui/1",
         "root": {
-            "$prim": "Scroll",
+            "$prim": "Portal",
             "key": "page",
             "role": "group",
             "children": [{
@@ -330,14 +330,14 @@ fn an_unmapped_element_keeps_its_children_and_key() {
         },
     )
     .unwrap();
-    assert!(page.html.contains("data-gr-element=\"Scroll\""));
+    assert!(page.html.contains("data-gr-element=\"Portal\""));
     assert!(page.html.contains("data-gr-unmapped=\"true\""));
     assert!(page.html.contains("data-gr-key=\"page/body\""));
     assert!(page.html.contains("Hello &lt;world&gt;"));
     assert!(
         page.warnings
             .iter()
-            .any(|warning| warning.element == "Scroll"),
+            .any(|warning| warning.element == "Portal"),
         "{:?}",
         page.warnings
     );
@@ -391,4 +391,218 @@ fn a_registered_emitter_writes_a_real_anchor() {
     assert!(page.html.contains(">Home</a>"));
     assert!(page.html.contains("data-gr-element=\"Link\""));
     assert!(page.html.contains("data-gr-glyph=\"Site\""));
+}
+
+fn render_reading(body: &str) -> grapheme_ui::html::HtmlPage {
+    let source = format!(
+        "state Page {{ n: Int = 0 }}\nmutation Keep on Page {{ apply {{ n: $n }} }}\nview PageView on Page {{\n{body}\n}}\nglyph PageApp on Page {{ PageView }}\n"
+    );
+    render_str(
+        &source,
+        None,
+        Some("PageApp"),
+        &PageMeta {
+            title: Some("Grapheme".into()),
+            ..PageMeta::default()
+        },
+    )
+    .unwrap()
+}
+
+#[test]
+fn scroll_is_an_overflow_container() {
+    let page = render_reading(
+        r#"  page: Scroll {
+    body: Text(content: "Scrolled", role: "reading")
+  }"#,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(html.contains("data-gr-element=\"Scroll\""));
+    assert!(html.contains("class=\"gr-node gr-scroll\""));
+    assert!(html.contains("overflow: auto"));
+    assert!(html.contains(">Scrolled</"));
+    assert!(!html.contains("data-gr-unmapped"));
+    assert!(html.contains("data-gr-key=\"PageView\" data-gr-element=\"Scroll\""));
+    assert!(html.contains("data-gr-key=\"PageView/body\""));
+    assert_snapshot("scroll.html", html);
+}
+
+#[test]
+fn link_is_an_anchor_with_the_scheme_allowlist() {
+    let page = render_reading(
+        r#"  Column {
+    web: Link(label: "Docs", href: "https://grapheme-lang.org/docs")
+    mail: Link(label: "Mail", href: "mailto:docs@grapheme-lang.org")
+    bad: Link(label: "Bad", href: "javascript:alert(1)")
+  }"#,
+    );
+    let html = &page.html;
+    assert!(html.contains("href=\"https://grapheme-lang.org/docs\""));
+    assert!(html.contains("rel=\"noopener\""));
+    assert!(html.contains("href=\"mailto:docs@grapheme-lang.org\""));
+    assert!(html.contains(">Docs</a>"));
+    assert!(html.contains(">Mail</a>"));
+    assert!(html.contains(">Bad</a>"));
+    assert!(!html.contains("javascript:"));
+    assert!(html.contains("data-gr-element=\"Link\""));
+    assert!(html.contains("data-gr-key=\"PageView/web\""));
+    assert!(
+        page.warnings
+            .iter()
+            .any(|warning| warning.element == "Link"),
+        "{:?}",
+        page.warnings
+    );
+    let mail_at = html.find("href=\"mailto:").unwrap();
+    let mail_tag_end = html[mail_at..].find('>').unwrap() + mail_at;
+    assert!(!html[mail_at..mail_tag_end].contains("noopener"));
+    assert_snapshot("link.html", html);
+}
+
+#[test]
+fn markdown_is_semantic_html_without_raw_markup() {
+    let page = render_reading(
+        r##"  copy: Markdown("# Hello
+
+A *typed* **workflow** with `code`.
+
+- one
+- two
+
+1. first
+
+See [docs](https://grapheme-lang.org/docs) and [local](/docs).
+
+```gr
+view Page on Store {}
+```
+
+<script>alert(1)</script>
+
+[nope](javascript:alert(1))
+")"##,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(html.contains("<h1>Hello</h1>"));
+    assert!(html.contains("<p>"));
+    assert!(html.contains("<em>typed</em>"));
+    assert!(html.contains("<strong>workflow</strong>"));
+    assert!(html.contains("<code>code</code>"));
+    assert!(html.contains("<ul>"));
+    assert!(html.contains("<li>one</li>"));
+    assert!(html.contains("<ol>"));
+    assert!(html.contains("href=\"https://grapheme-lang.org/docs\""));
+    assert!(html.contains("rel=\"noopener\""));
+    assert!(html.contains("href=\"/docs\""));
+    assert!(html.contains("language-gr"));
+    assert!(html.contains("gr-tok-keyword\">view</span>"));
+    assert!(html.contains("&lt;script&gt;"));
+    assert!(!html.contains("<script>"));
+    assert!(!html.contains("javascript:"));
+    assert!(html.contains("data-gr-key=\"PageView\" data-gr-element=\"Markdown\""));
+    assert_snapshot("markdown.html", html);
+}
+
+#[test]
+fn code_block_is_a_figure_with_token_spans() {
+    let page = render_reading(
+        r#"  Column {
+    sample: CodeBlock(title: "page.gr", language: "gr", code: "view Page on Store {\n  // note\n  Text(content: $heading)\n}")
+    bare: CodeBlock(code: "fn main() {}", language: "rust")
+  }"#,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(html.contains("<figure "));
+    assert!(html.contains("<figcaption class=\"gr-code-title\">page.gr</figcaption>"));
+    assert!(html.contains("data-gr-language=\"gr\""));
+    assert!(html.contains("class=\"language-gr\""));
+    assert!(html.contains("gr-tok-keyword\">view</span>"));
+    assert!(html.contains("gr-tok-comment\">// note</span>"));
+    assert!(html.contains("gr-tok-meta\">$heading</span>"));
+    assert!(html.contains("gr-tok-function\">Text</span>"));
+    assert!(html.contains("--gr-code-keyword"));
+    assert!(html.contains("gr-tok-keyword\">fn</span>"));
+    assert!(html.contains("data-gr-element=\"CodeBlock\""));
+    assert!(html.contains("data-gr-key=\"PageView/sample\""));
+    assert!(!html.contains("<figcaption class=\"gr-code-title\"></figcaption>"));
+    assert_snapshot("codeblock.html", html);
+}
+
+#[test]
+fn image_is_a_lazy_img_and_keeps_a_url() {
+    let page = render_reading(
+        r#"  mark: Image(src: "https://grapheme-lang.org/mark.png", alt: "Grapheme mark")"#,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(html.contains("<img "));
+    assert!(html.contains("src=\"https://grapheme-lang.org/mark.png\""));
+    assert!(html.contains("alt=\"Grapheme mark\""));
+    assert!(html.contains("loading=\"lazy\""));
+    assert!(html.contains("data-gr-key=\"PageView\" data-gr-element=\"Image\""));
+    let img = html.find("<img ").unwrap();
+    let tag_end = html[img..].find('>').unwrap() + img;
+    let tag = &html[img..=tag_end];
+    assert!(!tag.contains("width="), "{tag}");
+    assert!(!tag.contains("height="), "{tag}");
+    assert_snapshot("image.html", html);
+}
+
+#[test]
+fn a_local_image_reports_its_pixel_size() {
+    let dir = std::env::temp_dir().join(format!("grapheme-ui-img-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("dot.png");
+    let mut bytes = vec![0u8; 24];
+    bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    bytes[12..16].copy_from_slice(b"IHDR");
+    bytes[16..20].copy_from_slice(&8u32.to_be_bytes());
+    bytes[20..24].copy_from_slice(&5u32.to_be_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    let src = path
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let page = render_reading(&format!(r#"  mark: Image(src: "{src}", alt: "dot")"#));
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    assert!(page.html.contains("width=\"8\""));
+    assert!(page.html.contains("height=\"5\""));
+    assert!(page.html.contains("loading=\"lazy\""));
+    assert!(page.html.contains("alt=\"dot\""));
+}
+
+#[test]
+fn content_page_renders_the_reading_surface() {
+    let page = render_str(
+        &read_example("content-page.gr"),
+        Some(Path::new("examples/content-page.gr")),
+        Some("PageApp"),
+        &PageMeta {
+            title: Some("Grapheme".into()),
+            ..PageMeta::default()
+        },
+    )
+    .unwrap();
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    assert_eq!(page.glyph.as_deref(), Some("PageApp"));
+    let html = &page.html;
+    assert!(html.contains("data-gr-element=\"Scroll\""));
+    assert!(html.contains("data-gr-element=\"Link\""));
+    assert!(html.contains("data-gr-element=\"Markdown\""));
+    assert!(html.contains("data-gr-element=\"CodeBlock\""));
+    assert!(html.contains("data-gr-element=\"Image\""));
+    assert!(!html.contains("data-gr-unmapped"));
+    assert!(html.contains("href=\"https://grapheme-lang.org/docs/quickstart\""));
+    assert!(html.contains("rel=\"noopener\""));
+    assert!(html.contains("<h1>Hello</h1>"));
+    assert!(html.contains(">release.gr</figcaption>"));
+    assert!(html.contains("src=\"mark.png\""));
+    assert!(html.contains("alt=\"Grapheme mark\""));
+    assert!(html.contains("loading=\"lazy\""));
+    assert!(html.contains("data-gr-hydrate=\"pending\""));
+    assert_snapshot("content-page.html", html);
 }
