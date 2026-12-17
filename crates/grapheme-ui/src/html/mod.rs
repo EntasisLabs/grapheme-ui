@@ -28,9 +28,9 @@
 //!
 //! # Adding an element
 //!
-//! `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are in the catalog
-//! and are not in `STANDARD` yet. Add a function in `elements` and a row in
-//! that table to map one. A host can map a name without editing this crate:
+//! `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are rows in
+//! `STANDARD`. Add a function in `elements` and a row in that table to map
+//! another name. A host can replace a row without editing this crate:
 //!
 //! ```rust
 //! use grapheme_ui::html::{ElementCx, HtmlCatalog, HtmlError, RenderOptions, render_tree_with};
@@ -56,13 +56,16 @@
 //! let _render = render_tree_with;
 //! ```
 //!
-//! The example does not compile a program. `Link` is a catalog element; this
-//! table does not map it yet.
+//! The example does not compile a program. `register` replaces the built-in
+//! `Link` emitter for that table.
 
 mod document;
 mod elements;
 mod emit;
 mod format;
+mod image_size;
+mod markdown;
+mod paint;
 mod session;
 mod style_css;
 
