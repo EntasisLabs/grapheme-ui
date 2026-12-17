@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build examples/web for the browser: compile counter-web for wasm32, then run
-# wasm-bindgen into examples/web/pkg. Serve examples/web over HTTP and open it
-# in a browser with WebGPU.
+# wasm-bindgen into examples/web/pkg. Serve examples/web over HTTP. A browser
+# with a WebGPU adapter draws the counter. Without one, the page stays up and
+# shows the fallback in the canvas container.
 #
 #   scripts/web-build.sh
 #   PROFILE=debug scripts/web-build.sh

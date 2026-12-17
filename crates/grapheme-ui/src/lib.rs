@@ -54,6 +54,7 @@ pub mod html;
 mod load;
 mod project;
 mod registry;
+mod schedule;
 pub mod shell;
 mod style;
 mod surface;
