@@ -11,6 +11,10 @@ keywords = ["grapheme", "rndr", "ui", "view-ir"]
 categories = ["gui"]
 
 [features]
+# Static HTML/CSS for a view tree. On by default so `cargo test` covers it
+# and hosts can turn it off with `--no-default-features`. No extra crates.
+default = ["html"]
+html = []
 # Native window. Pulls the rndr facade and the winit/wgpu runner, with the
 # same text shaper and accessibility adapter a normal rndr app enables.
 # Default builds stay headless (rndr_core + rndr_ui only).
@@ -45,3 +49,7 @@ notify = { workspace = true }
 [dev-dependencies]
 serde_json = { workspace = true }
 rndr_view = { workspace = true }
+
+[[test]]
+name = "html"
+required-features = ["html"]

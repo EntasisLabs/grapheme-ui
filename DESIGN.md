@@ -62,4 +62,10 @@ A reload whose first eval misses a budget rolls the session back to the previous
 
 Derived edges (an op legal only from a proven lifecycle state) are not in the language. The runtime already rejects a transition that is not in the field's state machine, and that failure is `GuestCode::WrongState`. `DerivedEdges` is the host extension point. No syntax was added.
 
+## Static HTML
+
+`html` (on by default) is a second projector. It does not mount an rndr world. It compiles with the same merged catalog, reads `snapshot.tree`, and writes HTML and CSS. Theme roles use the same rndr tokens as `style.rs` (`bg` is canvas, `hover` is the neutral control hover, `pressed` is the neutral control press). Interaction states are emitted for every element that authors them, so a stylesheet can restyle a card or a button without a frame. The rndr projector still paints those states on `Button` only.
+
+`data-gr-key` is the hydration identity. The HTML `id` is that key with separators folded to `-`. A catalog element with no row in `html::elements::STANDARD` still renders its children. Adding `Scroll`, `Link`, `Markdown`, `CodeBlock`, or `Image` is one emitter function once the catalog name and props exist. No new Grapheme syntax is introduced here.
+
 `eval_time` is the session fuel deadline, and `max_steps` (default 1_000_000 when unset) is the step cap. Both are installed on the guest session before each eval. A loop, call, or recursive entry past that cap stops the eval with `GuestCode::Budget` and the fuel span's line and column. The post-eval check still discards a finished snapshot for nodes, intern bytes, revisions, and a zero `eval_time` on a view that charged no step. On wasm the deadline is not enforced; the step cap still is. A normal `GraphemeSurface` leaves fuel unset, so its sync and click path does not count steps or read a clock. Intern bytes, when set, sum realized keys and string props; the session intern pool does not expose its size. Both optional budgets are skipped when unset. The grapheme pin is `d9aa30c`, grapheme main at the #60 merge.

@@ -18,6 +18,8 @@
 //! The `desktop` feature adds the rndr window loop (`desktop::run`).
 //! Headless tests do not enable it. The `capture` feature turns on
 //! offscreen PNG snapshots in [`testing`] (`rndr_render::capture`).
+//! The `html` feature (on by default) renders a view tree to static HTML
+//! and CSS. It does not open a window and it does not hydrate.
 //!
 //! [`testing::Harness`] mounts a `.gr` file without a window and drives it
 //! the way a click or keypress would. [`testing::Harness::settle`] is where
@@ -46,6 +48,8 @@ mod engine;
 mod error;
 mod eval_view;
 pub mod guest;
+#[cfg(feature = "html")]
+pub mod html;
 mod load;
 mod project;
 mod registry;

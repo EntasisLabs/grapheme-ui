@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Static HTML.** The `html` feature (on by default) walks an evaluated view tree and writes one document: semantic tags, a flexbox stylesheet, theme colors as CSS variables, and `prefers-color-scheme` for light and dark. `hover`, `pressed`, `focused`, and `disabled` become `:hover`, `:active`, `:focus-visible`, and `:disabled`. `grapheme-ui html <file.gr>` writes that file, with `--title`, `--description`, `--canonical`, and Open Graph flags. Each node keeps `data-gr-key` for a later hydration pass. `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are not in the catalog yet; an unknown element is a `div` with `data-gr-unmapped="true"`, and `HtmlCatalog::register` maps a name without editing the built-in table.
+
 ## [0.4.0] - 2026-12-11
 
 Depends on grapheme 0.12.0 (`grapheme-artifact` 0.6.0) and rndr 0.9.0 from crates.io. grapheme is no longer a git dependency.

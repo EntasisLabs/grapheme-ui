@@ -149,6 +149,35 @@ grapheme-ui's `Text` and `Button` projectors stay for now, so those two keep the
 cargo run -p grapheme-ui-cli --features desktop -- run examples/glass-panel.gr
 ```
 
+## Static HTML
+
+The `html` feature (on by default) walks an evaluated view tree and writes one HTML document. Text is real text, buttons and fields are real controls, and `style { }` becomes flexbox plus CSS variables. Light and dark follow `prefers-color-scheme`. `hover`, `pressed`, `focused`, and `disabled` become `:hover`, `:active`, `:focus-visible`, and `:disabled`. The page does not run clicks. A later wasm runtime can attach to `data-gr-key`.
+
+```sh
+cargo run -p grapheme-ui-cli -- html examples/counter/counter.gr --out counter.html --title Counter
+```
+
+```rust
+let page = grapheme_ui::html::render_path(
+    Path::new("examples/counter/counter.gr"),
+    None,
+    &grapheme_ui::html::PageMeta {
+        title: Some("Counter".into()),
+        description: Some("A counter".into()),
+        canonical: Some("https://grapheme-lang.org/counter".into()),
+        ..grapheme_ui::html::PageMeta::default()
+    },
+)?;
+page.write(Path::new("counter.html"))?;
+```
+
+`og:title` defaults to the document title, `og:type` to `website`, and `og:url` to the canonical URL. A `Text` role of `title` is an `h1`, `heading` an `h2`, `reading` (the default) a `p`, `code` a `code` element, and `emphasis` a `strong`. An element this crate does not map yet, including `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` until they land in the catalog, is a `div` with `data-gr-unmapped="true"` and its children are still walked. [`HtmlCatalog::register`](crates/grapheme-ui/src/html/mod.rs) adds a mapping without editing the built-in table. `Link` should open an `<a href>`.
+
+```sh
+cargo test -p grapheme-ui --test html
+UPDATE_HTML=1 cargo test -p grapheme-ui --test html
+```
+
 ## Status
 
 Vertical slice: headless mount of `CounterApp`, projected node keys/roles, surface invoke parity with the headless Grapheme session, a desktop runner that drains real button activations, an access-tree check that buttons and labels keep rndr's roles, and an embed demo where an rndr host mounts the guest. The rndr facade re-export (model B) stays deferred: it would be an optional feature in the rndr repo, and rndr would depend only on this crate.
