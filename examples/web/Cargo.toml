@@ -1,0 +1,23 @@
+[package]
+name = "counter-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Grapheme counter in a browser canvas"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# rndr's WebGPU canvas runner. Host tests leave this off, so they stay headless.
+web = ["dep:rndr_render"]
+
+[dependencies]
+grapheme-ui = { workspace = true }
+rndr_core = { workspace = true }
+rndr_render = { workspace = true, optional = true, default-features = false, features = ["parley"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+console_error_panic_hook = "0.1"

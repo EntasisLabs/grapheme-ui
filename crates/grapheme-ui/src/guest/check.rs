@@ -6,7 +6,9 @@
 //! before compile; ops, fields, and an obvious node-count are checked here.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use grapheme_artifact::ArtifactEnvelope;
 use grapheme_artifact::mir::{MirFunction, MirInst, MirProgram, MirView, MirViewNode};

@@ -78,7 +78,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use grapheme_runtime::{AppSnapshot, StoreCommit, ViewAction};
 use grapheme_sdk::GraphemeEngine;

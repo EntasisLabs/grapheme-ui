@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Browser session.** On `wasm32-unknown-unknown` the store session runs on the calling thread. Native targets still spawn `grapheme-session`. `web-time` supplies `Instant` and `SystemTime`, so a timed guest and `Harness::settle` can read a clock in the browser. The file watcher stays native-only.
+- **`examples/web`.** Mounts `CounterApp` on rndr's WebGPU canvas. `scripts/web-build.sh` builds the wasm and `wasm-bindgen` package. Serve `examples/web` over HTTP. `mounted_counter_label` checks the headless mount without a GPU.
+
 ## [0.4.0] - 2026-12-11
 
 Depends on grapheme 0.12.0 (`grapheme-artifact` 0.6.0) and rndr 0.9.0 from crates.io. grapheme is no longer a git dependency.

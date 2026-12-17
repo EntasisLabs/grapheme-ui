@@ -98,39 +98,49 @@ pub fn dev_file(path: &Path, glyph: Option<&str>) -> Result<(), RunFileError> {
 
 /// [`dev_file`] with explicit shell hooks and manifest.
 pub fn dev_file_with(shell: Shell, path: &Path, glyph: Option<&str>) -> Result<(), RunFileError> {
-    use std::thread;
-    use std::time::Duration;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (shell, path, glyph);
+        return Err(RunFileError::Surface(GraphemeUiError::Usage(
+            "the file watcher is native-only".into(),
+        )));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::thread;
+        use std::time::Duration;
 
-    use rndr_core::frame_wake;
+        use rndr_core::frame_wake;
 
-    use crate::watch::FileWatch;
+        use crate::watch::FileWatch;
 
-    let source = read(path)?;
-    let (mut app, root) = open(shell, " — dev", &source, Some(path), glyph)?;
-    let tx = install_dev_reload(&mut app, root, Some(path));
+        let source = read(path)?;
+        let (mut app, root) = open(shell, " — dev", &source, Some(path), glyph)?;
+        let tx = install_dev_reload(&mut app, root, Some(path));
 
-    let wake = frame_wake(app.world());
-    let watch_path = path.to_path_buf();
-    thread::Builder::new()
-        .name("grapheme-ui-dev".into())
-        .spawn(move || {
-            let Ok(mut watch) = FileWatch::open(&watch_path) else {
-                return;
-            };
-            loop {
-                if let Some(text) = watch.wait_change(Duration::from_secs(60)) {
-                    if tx.send(text).is_err() {
-                        break;
+        let wake = frame_wake(app.world());
+        let watch_path = path.to_path_buf();
+        thread::Builder::new()
+            .name("grapheme-ui-dev".into())
+            .spawn(move || {
+                let Ok(mut watch) = FileWatch::open(&watch_path) else {
+                    return;
+                };
+                loop {
+                    if let Some(text) = watch.wait_change(Duration::from_secs(60)) {
+                        if tx.send(text).is_err() {
+                            break;
+                        }
+                        wake.wake();
                     }
-                    wake.wake();
                 }
-            }
-        })
-        .map_err(|err| {
-            RunFileError::Surface(GraphemeUiError::Usage(format!("start file watcher: {err}")))
-        })?;
-    run(app);
-    Ok(())
+            })
+            .map_err(|err| {
+                RunFileError::Surface(GraphemeUiError::Usage(format!("start file watcher: {err}")))
+            })?;
+        run(app);
+        Ok(())
+    }
 }
 
 /// Window titled with the mounted glyph, a padded column filling it, and the
