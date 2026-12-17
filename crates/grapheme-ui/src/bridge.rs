@@ -9,11 +9,16 @@
 //!
 //! `wasm32-unknown-unknown` has no threads. [`SessionBridge::spawn`] runs the
 //! same commands on the caller. The observer records each step and returns
-//! immediately, because waiting for an ack would park the only thread. The
-//! task, including a blocking capability, finishes before the browser paints.
-//! Queued snapshots are projected after that, one frame at a time.
+//! immediately, because waiting for an ack would park the only thread. A
+//! frame-loop invoke is not pumped inside that frame: it is queued behind
+//! `requestAnimationFrame`, so the browser paints the current view before the
+//! task body runs. A synchronous [`crate::GraphemeSurface::invoke_action`]
+//! still pumps immediately, because its caller is waiting. Queued snapshots
+//! are projected one frame at a time after the body returns.
 
 use std::collections::VecDeque;
+#[cfg(target_arch = "wasm32")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
@@ -99,6 +104,9 @@ pub(crate) struct SessionBridge {
     /// The worker is past an ack and may be inside a capability. Do not block
     /// Update waiting for it.
     awaiting_capability: bool,
+    /// A frame-loop invoke is sitting in `cmds` until the browser paints.
+    #[cfg(target_arch = "wasm32")]
+    pump_scheduled: AtomicBool,
     /// Interpreter time of the snapshot most recently delivered to the UI.
     last_eval: Duration,
     /// Invokes that finished while [`SessionBridge::checkout`] waited. The
@@ -195,6 +203,8 @@ impl SessionBridge {
             inflight: false,
             ack_owed: false,
             awaiting_capability: false,
+            #[cfg(target_arch = "wasm32")]
+            pump_scheduled: AtomicBool::new(false),
             last_eval: Duration::ZERO,
             parked: VecDeque::new(),
             wake,
@@ -272,6 +282,19 @@ impl SessionBridge {
     }
 
     pub(crate) fn dispatch(&mut self) -> Result<(), GraphemeUiError> {
+        self.dispatch_invoke(false)
+    }
+
+    /// [`Self::dispatch`] for the frame loop.
+    ///
+    /// On wasm the invoke runs after the browser paints this frame. Native
+    /// behavior is [`Self::dispatch`]: the worker is already blocked in `recv`.
+    pub(crate) fn dispatch_for_frame(&mut self) -> Result<(), GraphemeUiError> {
+        self.dispatch_invoke(true)
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
+    fn dispatch_invoke(&mut self, after_paint: bool) -> Result<(), GraphemeUiError> {
         if self.inflight {
             return Ok(());
         }
@@ -280,12 +303,28 @@ impl SessionBridge {
         };
         self.inflight = true;
         self.awaiting_capability = false;
+        #[cfg(target_arch = "wasm32")]
+        if crate::schedule::defer_until_after_paint(true, after_paint) {
+            let wake = Arc::clone(&self.wake);
+            if crate::schedule::after_next_paint(move || {
+                let wake = wake.lock().unwrap_or_else(|err| err.into_inner());
+                wake.wake();
+            }) {
+                self.pump_scheduled.store(true, Ordering::Release);
+                return self.cmds.send(Cmd::Invoke(job)).map_err(|_| stopped());
+            }
+        }
         self.send(Cmd::Invoke(job))
     }
 
     /// If the previous frame parked on a task step, let the worker continue
     /// into the next step or capability. Update must not block after this.
+    ///
+    /// On wasm, an invoke queued by the previous frame runs here, which is
+    /// after that frame painted.
     pub(crate) fn prepare_frame(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        self.run_scheduled_pump();
         if self.ack_owed {
             // Wasm already finished the task on the caller. An ack would sit
             // unread on the channel. The flag still switches the next poll to
@@ -330,6 +369,10 @@ impl SessionBridge {
     pub(crate) fn poll_frame_event(&mut self) -> Result<Option<WorkerEvent>, GraphemeUiError> {
         if let Some(done) = self.parked.pop_front() {
             return Ok(Some(done));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if self.pump_scheduled.load(Ordering::Acquire) {
+            return Ok(None);
         }
         if !self.has_work() {
             return Ok(None);
@@ -474,10 +517,20 @@ impl SessionBridge {
 
     #[cfg(target_arch = "wasm32")]
     fn pump(&self) {
+        self.pump_scheduled.store(false, Ordering::Release);
         self.inline
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .pump();
+    }
+
+    /// Run an invoke that was waiting for a paint. A synchronous caller uses
+    /// this so it does not observe an empty event queue.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn run_scheduled_pump(&mut self) {
+        if self.pump_scheduled.swap(false, Ordering::AcqRel) {
+            self.pump();
+        }
     }
 }
 

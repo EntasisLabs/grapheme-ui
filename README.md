@@ -80,9 +80,11 @@ Manual checklist when a display is available:
 
 `examples/web` mounts the same `CounterApp` glyph and, with the `web` feature, starts it through rndr's WebGPU canvas runner (`rndr_render::run`). The page provides `<canvas id="rndr">`. rndr draws into that canvas. A headless check, `mounted_counter_label`, mounts the glyph and invokes Increment without a GPU. `cargo test -p counter-web` runs that check on the host.
 
-wasm32 runs the store session on the calling thread. A plain mutation (Increment, Add 5) finishes inside the click's Update, and the label changes on that frame. A task `apply` is queued and projected on later frames, but the task body runs to completion before the browser paints. A capability that blocks the calling thread does not return to the event loop. The file watcher is native-only, so `grapheme-ui dev` stays a desktop command. Clocks go through `web-time` (`performance.now` in the browser).
+wasm32 runs the store session on the calling thread. A plain mutation (Increment, Add 5) finishes inside the click's Update, and the label changes on that frame. A task started from the frame loop is queued behind `requestAnimationFrame`, so the browser paints the current view before the task body runs. The body, including a blocking capability, then runs to completion on the next turn; the interpreter cannot stop between an `apply` and the capability on one thread. Native targets still run the body on the worker and present each `apply` before the capability continues. A synchronous `invoke_action` (the headless check, and `mounted_counter_label`) still runs immediately. The file watcher is native-only, so `grapheme-ui dev` stays a desktop command. Clocks go through `web-time` (`performance.now` in the browser).
 
-The page needs a browser that can create a WebGPU adapter, and it must be served over HTTP. Wasm modules do not load from `file://`. `navigator.gpu` alone is not enough: rndr stops when `requestAdapter` returns nothing.
+The page is served over HTTP. Wasm modules do not load from `file://`. `start` asks `navigator.gpu.requestAdapter` before calling `rndr_render::run`. No adapter returns `CanvasError::NoAdapter` (`no graphics adapter`) and does not enter the runner, so a panic cannot replace the page. The canvas is hidden and `#fallback` shows a short message in the canvas container. Any other HTML on the page stays. `canvas_startup` is that check without opening a window; Node, which has no `window`, rejects with the same error.
+
+`navigator.gpu` without an adapter is the case rndr 0.9.0 panics on. This page probes first and does not call `run` unless an adapter exists. wgpu can target WebGL2 with its `webgl` feature. That feature compiles `wgpu-core` into the wasm binary and, on wasm, makes GPU resources `!Send` and `!Sync`, which rndr's effect traits require, so it does not build. A WebGL2 context is reported as `NoAdapter { webgl2_present: true }` and the fallback message is shown.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -159,7 +161,7 @@ Do not combine `capture` with `desktop` for that run. `desktop` enables Parley, 
 
 `SurfaceBuilder` merges registered element adapters into one `grapheme-ui/v2` document and passes it to the compiler. The default set is the layout builtins (`Column`, `Row`, `Stack`, `Spacer`, `TextField`, `Divider`, `Scroll`) plus the reading elements (`Link`, `Markdown`, `CodeBlock`, `Image`) plus [`rndr_view::adapters`](https://github.com/EntasisLabs/rndr/pull/184) (`Card`, `Switch`, `Slider`, and the rest of rndr-view v0).
 
-`Scroll` is a fill-sized scroll port; its children are the scrolled content. `Link` takes `label` and `href`. A click or Enter calls rndr's `request_open_url` (`http`, `https`, and `mailto` only). `Markdown` takes `content` and mounts rndr's markdown view; a link click in that view opens the same way. `CodeBlock` takes `code`, an optional `title`, and an optional `language` (a fenced-code info string such as `rust`). Token colors come from rndr's code palette. `Image` takes `src` and `alt`. `src` is a filesystem path read when the `desktop` or `capture` feature is linked; an `http` or `https` source is not fetched. `examples/content-page.gr` uses each of them. Guest manifests can grant the set with the `content` group (`Scroll` is also in `layout`).
+`Scroll` is a fill-sized scroll port; its children are the scrolled content. `Link` takes `label` and `href`. A click or Enter calls rndr's `request_open_url` (`http`, `https`, and `mailto` only). `Markdown` takes `content` and mounts rndr's markdown view; a link click in that view opens the same way. `CodeBlock` takes `code`, an optional `title`, and an optional `language` (a fenced-code info string such as `rust` or `gr`). Token colors come from rndr's code palette. `gr` and `grapheme` use a scanner based on grapheme 0.12's `grapheme.pest` lexemes. `Image` takes `src` and `alt`. `src` is a filesystem path, read when the `desktop` or `capture` feature is linked, or an `http` / `https` URL. A URL is not fetched; the native renderer shows a placeholder with the alt text. `examples/content-page.gr` uses each of them. Guest manifests can grant the set with the `content` group (`Scroll` is also in `layout`).
 
 rndr-view v0 `Text` and `Button` replace the earlier entries. There is one of each name. No prop was renamed: `Text` still takes `content` and an optional typography `role`; `Button` still takes `label` and `enabled`, plus an optional `variant`, and no longer accepts child elements. That children change is why the catalog id is `grapheme-ui/v2` rather than `grapheme-ui/v1`. A host catalog document or a `.gr` file that still names `grapheme-ui/v1` gets a diagnostic pointing at v2. A removed child or an unknown prop names the v2 props in the compile diagnostic.
 
@@ -173,7 +175,7 @@ cargo run -p grapheme-ui-cli --features desktop -- run examples/glass-panel.gr
 
 ## Static HTML
 
-The `html` feature (on by default) walks an evaluated view tree and writes one HTML document. Text is real text, buttons and fields are real controls, and `style { }` becomes flexbox plus CSS variables. Light and dark follow `prefers-color-scheme`. `hover`, `pressed`, `focused`, and `disabled` become `:hover`, `:active`, `:focus-visible`, and `:disabled`. The page does not run clicks. A later wasm runtime can attach to `data-gr-key`.
+The `html` feature (on by default) walks an evaluated view tree and writes one HTML document. Text is real text, buttons and fields are real controls, and `style { }` becomes flexbox plus CSS variables. Light and dark follow `prefers-color-scheme`. `hover`, `pressed`, `focused`, and `disabled` become `:hover`, `:active`, `:focus-visible`, and `:disabled`. The static file does not run clicks. [`HtmlSession`](crates/grapheme-ui/src/html/live.rs) and `examples/hydrate` attach a wasm session to `data-gr-key` and patch the DOM in place.
 
 ```sh
 cargo run -p grapheme-ui-cli -- html examples/counter/counter.gr --out counter.html --title Counter
@@ -193,7 +195,7 @@ let page = grapheme_ui::html::render_path(
 page.write(Path::new("counter.html"))?;
 ```
 
-`og:title` defaults to the document title, `og:type` to `website`, and `og:url` to the canonical URL. A `Text` role of `title` is an `h1`, `heading` an `h2`, `reading` (the default) a `p`, `code` a `code` element, and `emphasis` a `strong`. An element this crate does not map yet, including `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image`, is a `div` with `data-gr-unmapped="true"` and its children are still walked. [`HtmlCatalog::register`](crates/grapheme-ui/src/html/mod.rs) adds a mapping without editing the built-in table. `Link` should open an `<a href>`.
+`og:title` defaults to the document title, `og:type` to `website`, and `og:url` to the canonical URL. A `Text` role of `title` is an `h1`, `heading` an `h2`, `reading` (the default) a `p`, `code` a `code` element, and `emphasis` a `strong`. `Scroll` is a flex overflow container. `Link` is an `<a href>` on the same `http` / `https` / `mailto` allowlist, and an external link gets `rel="noopener"`. `Markdown` becomes headings, paragraphs, lists, emphasis, inline code, links, and fenced code. Authored HTML is escaped. A markdown link may be the allowlist or a relative path or fragment; any other scheme is the label with no anchor. `CodeBlock` is a `<figure>` with an optional `<figcaption>` and `<pre><code>` token spans (`gr-tok-*`) coloured by `--gr-code-*`. `Image` is `<img alt loading="lazy">`, with `width` and `height` when a local header can be read. An element this crate does not map is a `div` with `data-gr-unmapped="true"` and its children are still walked. [`HtmlCatalog::register`](crates/grapheme-ui/src/html/mod.rs) replaces a mapping without editing the built-in table. The `data-gr-*` attributes from the static renderer stay on these elements.
 
 ```sh
 cargo test -p grapheme-ui --test html
@@ -206,6 +208,30 @@ UPDATE_HTML=1 cargo test -p grapheme-ui --test html
 scripts/site-build.sh
 python3 -m http.server -d site-out 8000
 ```
+
+## Hydration
+
+`examples/hydrate` is the counter page from `grapheme-ui html`, then a wasm session that makes it live. The wasm build does not link rndr's canvas and does not call WebGPU. Serve the directory over HTTP and open it. The label reads `Count: 0 (doubled: 0)`. Click Increment and the same text node becomes `Count: 1 (doubled: 2)`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+scripts/hydrate-build.sh
+python3 -m http.server -d examples/hydrate 8000
+```
+
+`hydrate(source)` finds `#gr-root` (or `[data-gr-hydrate]`). An empty source reads `<script type="text/grapheme" id="gr-program">`. The root's `data-gr-glyph` selects the glyph. Listeners sit on the root, one per name in `data-gr-events`. A click or change walks from the event target up to the node that lists that event, reads `data-gr-on-{event}` (the action id) and `data-gr-target-{event}` (the mutation or task), and invokes the session. A stale action id is retried once with the current binding for that key and event. `data-gr-payload-{event}` names one parameter. A checkbox or switch sends a bool, a range sends a number, and any other control sends the string in the control's live `.value`. The root's `data-gr-hydrate` flips from `pending` to `done`.
+
+Patches edit the existing DOM. Text and attributes change on the keyed node. `value`, `checked`, and `disabled` on a `data-gr-control` also set the DOM property, so a field the user is editing follows the store. A view node that appears is inserted. One that disappears is removed. A keyed node that changes order is moved. A tag change replaces that node. An unkeyed control whose shape changes (a progress ring gaining a circle) replaces the inside of its keyed widget. When authored CSS changes, the page's `<style>` element is replaced with the full stylesheet. The page is not redrawn from scratch and nothing is painted to a canvas.
+
+A task runs to completion on the calling thread before those patches are applied, same as the wasm canvas session. Intermediate `apply` frames are not shown. A second `hydrate` on a page that is already `done` is refused. Duplicate `data-gr-key` values patch the first node. `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are real elements (`div`, `<a href>`, sanitized markdown, a highlighted `<figure>`, `<img>`). Hydration patches those keyed roots. Markdown and token spans (`gr-tok-*`) are markup inside the keyed element, so a change there replaces that element's contents. Hover, pressed, and focused stay CSS.
+
+```sh
+cargo test -p grapheme-ui --test hydrate
+cargo test -p hydrate-web
+```
+
+The wasm CI job builds `hydrate-web`, runs `hydrated_counter_label` (the patch pipeline with no document), and clicks Increment in jsdom.
 
 ## Status
 

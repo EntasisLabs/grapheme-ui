@@ -439,6 +439,11 @@ impl GraphemeSurface {
     /// while a later capability is still running. The next Update acknowledges
     /// the step and the task proceeds. A mutation, which commits once, still
     /// finishes inside this call.
+    ///
+    /// On wasm the invoke itself waits until the browser has painted the
+    /// current view. The task body, including a blocking capability, runs on
+    /// the next frame. Native targets still run it on the worker during this
+    /// call, stopping at the first `apply` so this call can return.
     pub fn drain_actions(
         &mut self,
         world: &mut World,
@@ -458,7 +463,7 @@ impl GraphemeSurface {
         }
         let mut commits = Vec::new();
         let outcome = loop {
-            if let Err(err) = self.bridge.dispatch() {
+            if let Err(err) = self.bridge.dispatch_for_frame() {
                 break Err(err);
             }
             if !self.bridge.has_work() {
@@ -563,6 +568,10 @@ impl GraphemeSurface {
     fn finish_queued(&mut self, world: &mut World) -> Result<Vec<StoreCommit>, GraphemeUiError> {
         self.bridge.ensure_checked_in()?;
         self.bridge.ack_now();
+        // A frame may have queued this invoke until after paint. The caller
+        // is waiting, so run it now.
+        #[cfg(target_arch = "wasm32")]
+        self.bridge.run_scheduled_pump();
         let mut commits = Vec::new();
         loop {
             self.bridge.dispatch()?;

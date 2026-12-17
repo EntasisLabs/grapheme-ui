@@ -264,6 +264,65 @@ fn enter_on_a_focused_link_queues_its_href() {
     );
 }
 
+#[test]
+fn grapheme_code_is_highlighted_and_a_remote_image_is_a_placeholder() {
+    const SOURCE: &str = r#"
+state Page { n: Int = 0 }
+mutation Keep on Page { apply { n: $n } }
+view PageView on Page {
+  Column {
+    sample: CodeBlock(language: "gr", code: "view Page on Store {\n  Text(content: $n)\n}")
+    mark: Image(src: "https://grapheme-lang.org/mark.png", alt: "Mark")
+  }
+}
+glyph PageApp on Page { PageView }
+"#;
+    let mut app = App::new();
+    install(&mut app);
+    let parent = app.world_mut().spawn((Layout {
+        width: Size::Px(480.0),
+        height: Size::Px(320.0),
+        ..Layout::column()
+    },));
+    let surface = GraphemeSurface::mount(app.world_mut(), parent, SOURCE, Some("PageApp"))
+        .expect("remote image and gr code compile");
+    app.update();
+    let world = app.world();
+    let code = entity_ending(&surface, world, "/sample");
+    let source = "view Page on Store {\n  Text(content: $n)\n}";
+    let spans = spans_under(world, code).expect("gr spans");
+    assert!(
+        spans
+            .runs
+            .iter()
+            .any(|span| &source[span.start..span.end] == "view"),
+        "view is a grapheme keyword: {:?}",
+        spans.runs
+    );
+    assert!(
+        spans
+            .runs
+            .iter()
+            .any(|span| &source[span.start..span.end] == "$n"),
+        "a store variable is a token: {:?}",
+        spans.runs
+    );
+    let image = entity_ending(&surface, world, "/mark");
+    assert!(world.get::<ImageView>(image).is_some());
+    assert!(
+        world.get::<rndr_core::Color>(image).is_some(),
+        "a remote image paints a placeholder fill"
+    );
+    let caption = rndr_core::children_of(world, image)
+        .into_iter()
+        .find_map(|child| {
+            world
+                .get::<rndr_core::Label>(child)
+                .map(|label| label.text.clone())
+        });
+    assert_eq!(caption.as_deref(), Some("Mark"));
+}
+
 fn spans_under(world: &rndr_core::World, entity: Entity) -> Option<Spans> {
     if let Some(spans) = world.get::<Spans>(entity) {
         return Some(spans.clone());

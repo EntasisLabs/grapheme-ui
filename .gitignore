@@ -3,4 +3,6 @@
 .DS_Store
 .cargo/
 examples/web/pkg/
+examples/hydrate/pkg/
+examples/hydrate/node_modules/
 site-out/

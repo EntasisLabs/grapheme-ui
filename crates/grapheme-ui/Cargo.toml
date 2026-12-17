@@ -50,12 +50,22 @@ web-time = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 notify = { workspace = true }
 
+# The wasm frame loop yields with `requestAnimationFrame` so the current view
+# paints before a task body runs. Host tests do not link this.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+web-sys = { version = "=0.3.107", features = ["Window"] }
+
 [dev-dependencies]
 serde_json = { workspace = true }
 rndr_view = { workspace = true }
 
 [[test]]
 name = "html"
+required-features = ["html"]
+
+[[test]]
+name = "hydrate"
 required-features = ["html"]
 
 [[test]]

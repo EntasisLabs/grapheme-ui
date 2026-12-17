@@ -7,11 +7,16 @@ use grapheme_sdk::GraphemeEngine;
 
 use crate::load::{Diagnostic, LoadError};
 
-pub(crate) fn mount_source(
+pub(crate) struct Mounted {
+    pub session: grapheme_sdk::GraphemeStoreSession,
+    pub snapshot: AppSnapshot,
+}
+
+pub(crate) fn open_session(
     source: &str,
     path: Option<&Path>,
     glyph: Option<&str>,
-) -> Result<AppSnapshot, LoadError> {
+) -> Result<Mounted, LoadError> {
     if let Some((line, column)) = crate::registry::retired_catalog_in_source(source) {
         return Err(LoadError {
             diagnostics: vec![Diagnostic {
@@ -31,9 +36,18 @@ pub(crate) fn mount_source(
         .store_session(source)
         .map_err(|err| one(from_sdk(&err, path)))?;
     session.set_export_ir(false);
-    session
+    let snapshot = session
         .mount(glyph)
-        .map_err(|err| one(from_sdk(&err, path)))
+        .map_err(|err| one(from_sdk(&err, path)))?;
+    Ok(Mounted { session, snapshot })
+}
+
+pub(crate) fn mount_source(
+    source: &str,
+    path: Option<&Path>,
+    glyph: Option<&str>,
+) -> Result<AppSnapshot, LoadError> {
+    open_session(source, path, glyph).map(|mounted| mounted.snapshot)
 }
 
 fn one(diagnostic: Diagnostic) -> LoadError {

@@ -123,5 +123,12 @@ jobs:
           wasm-bindgen --target nodejs --out-dir target/counter-web-node \
             target/wasm32-unknown-unknown/debug/counter_web.wasm
           node examples/web/smoke.mjs
+      - name: Hydrated click
+        run: |
+          cargo build --locked --target wasm32-unknown-unknown -p hydrate-web --lib
+          wasm-bindgen --target nodejs --out-dir target/hydrate-web-node \
+            target/wasm32-unknown-unknown/debug/hydrate_web.wasm
+          npm install --prefix examples/hydrate
+          node examples/hydrate/smoke.mjs
       - name: Build browser example
         run: cargo build --locked --target wasm32-unknown-unknown -p counter-web --lib --features web

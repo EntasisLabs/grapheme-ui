@@ -1,6 +1,6 @@
 //! Full HTML document: page meta, theme variables, and the structural sheet.
 
-use rndr_core::Color;
+use rndr_core::{Color, MarkdownTheme};
 use rndr_ui::{Appearance, Token, Typography, UiTheme};
 
 use super::PageMeta;
@@ -202,9 +202,78 @@ body {
 .gr-stack-layer { position: absolute; inset: 0; }
 .gr-column > .gr-spacer { flex: 1 1 auto; align-self: stretch; min-height: 0; width: 0; }
 .gr-row > .gr-spacer { flex: 1 1 auto; align-self: stretch; min-width: 0; height: 0; }
-.gr-scroll { overflow: auto; min-height: 0; max-width: 100%; }
+.gr-scroll {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+}
+.gr-root > .gr-scroll { max-height: 100vh; }
 a.gr-link { color: var(--gr-link); text-decoration: underline; }
-img.gr-image { max-width: 100%; height: auto; }
+img.gr-image { max-width: 100%; height: auto; display: block; }
+.gr-markdown {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 100%;
+}
+.gr-markdown h1, .gr-markdown h2, .gr-markdown h3, .gr-markdown h4, .gr-markdown h5, .gr-markdown h6,
+.gr-markdown p, .gr-markdown ul, .gr-markdown ol {
+  margin: 0;
+  max-width: 65ch;
+}
+.gr-markdown a { color: var(--gr-link); }
+.gr-markdown code, .gr-codeblock code {
+  font-family: var(--gr-font-code);
+}
+.gr-markdown :not(pre) > code {
+  background: var(--gr-code-fill);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.gr-codeblock {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0;
+  padding: 12px;
+  max-width: 100%;
+  background: var(--gr-code-block);
+  color: var(--gr-code-text);
+  border-radius: 8px;
+}
+.gr-code-title {
+  color: var(--gr-text-secondary);
+  font-family: var(--gr-font-ui);
+  font-size: 12px;
+  line-height: 16px;
+}
+.gr-codeblock pre, .gr-markdown pre {
+  margin: 0;
+  overflow: auto;
+  max-width: 100%;
+  font-family: var(--gr-font-code);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  background: var(--gr-code-block);
+  color: var(--gr-code-text);
+}
+.gr-tok-keyword { color: var(--gr-code-keyword); }
+.gr-tok-type { color: var(--gr-code-type); }
+.gr-tok-function { color: var(--gr-code-function); }
+.gr-tok-string { color: var(--gr-code-string); }
+.gr-tok-number { color: var(--gr-code-number); }
+.gr-tok-comment { color: var(--gr-code-comment); }
+.gr-tok-meta { color: var(--gr-code-meta); }
+.gr-tok-deleted { color: var(--gr-code-deleted); }
 .gr-text-code {
   background: var(--gr-code-fill);
   padding: 0.1em 0.35em;
@@ -465,7 +534,7 @@ fn meta_property(html: &mut String, property: &str, content: &str) {
     html.push_str("\">\n");
 }
 
-fn stylesheet(rules: &str) -> String {
+pub(crate) fn stylesheet(rules: &str) -> String {
     let mut css = theme_css();
     css.push_str(STRUCTURAL);
     css.push('\n');
@@ -497,7 +566,9 @@ fn theme_css() -> String {
     css.push_str(&font_stack(&fonts.reading_family, false));
     css.push_str(";\n  --gr-font-code: ");
     css.push_str(&font_stack(&fonts.code_family, true));
-    css.push_str(";\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n");
+    css.push_str(";\n");
+    push_code_palette(&mut css, "  ");
+    css.push_str("}\n@media (prefers-color-scheme: dark) {\n  :root {\n");
     for var in THEME_VARS {
         css.push_str("    --gr-");
         css.push_str(var.name);
@@ -603,6 +674,34 @@ fn typography_css(theme: &UiTheme) -> String {
         css.push_str("}\n");
     }
     css
+}
+
+/// Code token colours from rndr's palette. They are tuned for the dark
+/// `code_bg` that [`MarkdownTheme::default`] uses, so the code surface stays
+/// that fill in both color schemes.
+fn push_code_palette(css: &mut String, indent: &str) {
+    let theme = MarkdownTheme::default();
+    let palette = theme.code_palette();
+    let vars = [
+        ("code-block", theme.code_bg),
+        ("code-text", theme.code),
+        ("code-keyword", palette.keyword),
+        ("code-type", palette.type_name),
+        ("code-function", palette.function),
+        ("code-string", palette.string),
+        ("code-number", palette.number),
+        ("code-comment", palette.comment),
+        ("code-meta", palette.meta),
+        ("code-deleted", palette.deleted),
+    ];
+    for (name, color) in vars {
+        css.push_str(indent);
+        css.push_str("--gr-");
+        css.push_str(name);
+        css.push_str(": ");
+        css.push_str(&css_color(color));
+        css.push_str(";\n");
+    }
 }
 
 fn px_f32(value: f32) -> String {
