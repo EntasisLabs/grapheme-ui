@@ -534,7 +534,7 @@ fn meta_property(html: &mut String, property: &str, content: &str) {
     html.push_str("\">\n");
 }
 
-fn stylesheet(rules: &str) -> String {
+pub(crate) fn stylesheet(rules: &str) -> String {
     let mut css = theme_css();
     css.push_str(STRUCTURAL);
     css.push('\n');

@@ -7,9 +7,11 @@
 //! `prefers-color-scheme`. Hover, pressed, focused, and disabled blocks
 //! become `:hover`, `:active`, `:focus-visible`, and `:disabled`.
 //!
-//! Nothing here runs a click. A later browser runtime can find each node by
-//! [`data-gr-key`](ElementCx::key) and attach behaviour. The id attribute is
-//! `gr-` plus the key, with `/` and other separators turned into `-`.
+//! [`hydrate`] keeps a live session for that same program and patches the
+//! document in place. A browser runtime finds each node by
+//! [`data-gr-key`](ElementCx::key) and dispatches `data-gr-on-{event}`.
+//! The id attribute is `gr-` plus the key, with `/` and other separators
+//! turned into `-`. Static render does not attach listeners itself.
 //!
 //! # Hydration attributes
 //!
@@ -23,8 +25,19 @@
 //! | `data-gr-target-{event}` | Mutation or task name. |
 //! | `data-gr-payload-{event}` | Payload parameter names, separated by spaces. |
 //! | `data-gr-control` | The interactive control inside a labeled widget (`input`, `progress`, `ring`). |
-//! | `data-gr-hydrate` | `pending` on the page root until a runtime attaches. |
+//! | `data-gr-hydrate` | `pending` on the page root until a runtime attaches, then `done`. |
 //! | `data-gr-unmapped` | `true` when this crate has no emitter for that element. Children are still rendered. |
+//!
+//! # Hydration
+//!
+//! [`HtmlSession`] mounts the program and returns [`DomPatch`] values.
+//! [`HtmlDom`] applies them to a parsed page, which is how tests and the
+//! headless wasm check run a click. The browser entry in `examples/hydrate`
+//! applies the same patches to the live document and sets `data-gr-hydrate`
+//! to `done`. Listeners are delegated from the page root. The action id is
+//! `data-gr-on-{event}`. `data-gr-target-{event}` is the mutation or task.
+//! One `data-gr-payload-{event}` name is filled from the control. A task
+//! finishes on the calling thread before the patches are built.
 //!
 //! # Adding an element
 //!
@@ -60,10 +73,12 @@
 //! `Link` emitter for that table.
 
 mod document;
+mod dom;
 mod elements;
 mod emit;
 mod format;
 mod image_size;
+mod live;
 mod markdown;
 mod paint;
 mod session;
@@ -71,8 +86,12 @@ mod style_css;
 
 use std::path::Path;
 
+pub use dom::{
+    ControlReading, DomEvent, DomPatch, DomStep, HtmlDom, diff_fragments, payload_from_control,
+};
 pub use emit::ElementCx;
 use grapheme_runtime::EvalTree;
+pub use live::HtmlSession;
 
 /// Page `<title>`, description, canonical URL, and Open Graph tags.
 ///
@@ -181,6 +200,8 @@ pub enum HtmlError {
     Render(String),
     /// Writing the document failed.
     Io(std::io::Error),
+    /// The live session rejected a mount or an event.
+    Session(String),
 }
 
 impl HtmlError {
@@ -194,7 +215,7 @@ impl std::fmt::Display for HtmlError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Load(err) => write!(f, "{err}"),
-            Self::Render(message) => write!(f, "{message}"),
+            Self::Render(message) | Self::Session(message) => write!(f, "{message}"),
             Self::Io(err) => write!(f, "{err}"),
         }
     }
@@ -205,7 +226,7 @@ impl std::error::Error for HtmlError {
         match self {
             Self::Load(err) => Some(err),
             Self::Io(err) => Some(err),
-            Self::Render(_) => None,
+            Self::Render(_) | Self::Session(_) => None,
         }
     }
 }

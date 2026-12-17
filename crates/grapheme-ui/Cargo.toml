@@ -57,3 +57,7 @@ rndr_view = { workspace = true }
 [[test]]
 name = "html"
 required-features = ["html"]
+
+[[test]]
+name = "hydrate"
+required-features = ["html"]

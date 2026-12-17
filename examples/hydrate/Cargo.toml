@@ -1,0 +1,28 @@
+[package]
+name = "hydrate-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Hydrate a static grapheme-ui HTML page in the browser"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+grapheme-ui = { workspace = true }
+
+# DOM glue. Host tests leave this off, so they do not link a browser.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1"
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+web-sys = { version = "0.3.107", features = [
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "Node",
+    "NodeList",
+    "Window",
+] }
