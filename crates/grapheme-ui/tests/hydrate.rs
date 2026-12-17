@@ -189,3 +189,37 @@ fn a_crlf_page_does_not_rewrite_the_stylesheet() {
         "CRLF line endings are not a stylesheet change: {patches:?}"
     );
 }
+
+#[test]
+fn reading_surface_html_reconciles() {
+    let source = include_str!("../../../examples/content-page.gr");
+    let page = render_str(
+        source,
+        Some(Path::new("examples/content-page.gr")),
+        Some("PageApp"),
+        &PageMeta {
+            title: Some("Grapheme".into()),
+            ..PageMeta::default()
+        },
+    )
+    .expect("render");
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let dom = HtmlDom::parse(&page.html).expect("parse reading html");
+    assert_eq!(
+        dom.attr("PageView/body/docs", "href"),
+        Some("https://grapheme-lang.org/docs/quickstart")
+    );
+    assert!(dom.has_key("PageView/body/copy"));
+    assert!(dom.has_key("PageView/body/sample"));
+    assert_eq!(dom.attr("PageView/body/mark", "alt"), Some("Grapheme mark"));
+    assert_eq!(
+        dom.attr("PageView/body/sample", "data-gr-element"),
+        Some("CodeBlock")
+    );
+    let session = HtmlSession::open(source, None, Some("PageApp")).expect("session");
+    let patches = session.reconcile(&dom).expect("reconcile");
+    assert!(
+        patches.is_empty(),
+        "reading-surface HTML should match the session: {patches:?}"
+    );
+}

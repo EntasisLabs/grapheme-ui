@@ -1,18 +1,17 @@
 //! One function per catalog element.
 //!
-//! Add a row to [`STANDARD`] when a catalog element needs HTML. `Scroll`,
-//! `Link`, `Markdown`, `CodeBlock`, and `Image` are in the catalog and are
-//! not mapped here yet. An unmapped name renders as a `div` with
-//! `data-gr-unmapped="true"` and its children still walk. A host can map a
-//! name with [`super::HtmlCatalog::register`].
+//! Add a row to [`STANDARD`] when a catalog element needs HTML. A name with
+//! no row renders as a `div` with `data-gr-unmapped="true"` and its children
+//! still walk. A host can replace a row with [`super::HtmlCatalog::register`].
 //!
-//! A `Link` emitter should `open("a")`, set `href`, and write the label as
-//! text so the page has a real anchor. `Image` should `void("img")` with
-//! `src` and `alt`. `Markdown` can [`super::ElementCx::write_unescaped`] for
-//! markup it generated and escaped itself.
+//! `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are mapped here.
+//! `Markdown` writes tags it escaped itself through
+//! [`super::ElementCx::write_unescaped`].
 
 use super::format::{format_num, px};
+use super::paint::{highlight_html, open_code};
 use super::{ElementCx, HtmlError};
+use crate::media::{self, ImageLoc};
 
 pub(crate) const STANDARD: &[(&str, super::ElementEmit)] = &[
     ("Column", emit_column),
@@ -35,6 +34,11 @@ pub(crate) const STANDARD: &[(&str, super::ElementEmit)] = &[
     ("Spinner", emit_spinner),
     ("Avatar", emit_avatar),
     ("Glow", emit_glow),
+    ("Scroll", emit_scroll),
+    ("Link", emit_link),
+    ("Markdown", emit_markdown),
+    ("CodeBlock", emit_code_block),
+    ("Image", emit_image),
 ];
 
 pub(crate) fn emit_unmapped(cx: &mut ElementCx) -> Result<(), HtmlError> {
@@ -411,6 +415,88 @@ fn emit_avatar(cx: &mut ElementCx) -> Result<(), HtmlError> {
         )?;
     }
     cx.close()
+}
+
+fn emit_scroll(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    cx.attr("role", "group");
+    cx.open("div")?;
+    cx.children()?;
+    cx.close()
+}
+
+fn emit_link(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    let label = cx.prop_text("label").unwrap_or_default();
+    let href = owned_prop(cx, "href").unwrap_or_default();
+    match media::link_href(&href) {
+        Ok(href) => {
+            cx.attr("href", &href.url);
+            if href.external {
+                cx.attr("rel", "noopener");
+            }
+        }
+        Err(message) => cx.warn(message),
+    }
+    cx.open("a")?;
+    if !label.is_empty() {
+        cx.text(&label)?;
+    }
+    cx.close()
+}
+
+fn emit_markdown(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    let source = cx.prop_text("content").unwrap_or_default();
+    cx.open("div")?;
+    let html = super::markdown::render(&source);
+    if !html.is_empty() {
+        cx.write_unescaped(&html)?;
+    }
+    cx.close()
+}
+
+fn emit_code_block(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    let code = cx.prop_text("code").unwrap_or_default();
+    let title = owned_prop(cx, "title").unwrap_or_default();
+    let language = owned_prop(cx, "language").unwrap_or_default();
+    let language = language.trim();
+    if !language.is_empty() {
+        cx.data("language", language);
+    }
+    cx.open("figure")?;
+    if !title.trim().is_empty() {
+        cx.child(
+            "figcaption",
+            &[("class", "gr-code-title")],
+            Some(title.trim()),
+        )?;
+    }
+    let mut block = String::from("\n<pre>");
+    block.push_str(&open_code(language));
+    block.push_str(&highlight_html(&code, language));
+    block.push_str("</code></pre>");
+    cx.write_unescaped(&block)?;
+    cx.close()
+}
+
+fn emit_image(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    let src = owned_prop(cx, "src").unwrap_or_default();
+    let alt = owned_prop(cx, "alt").unwrap_or_default();
+    match media::locate_image(&src) {
+        ImageLoc::Empty => cx.warn("empty image source"),
+        ImageLoc::Remote(url) => {
+            cx.attr("src", &url);
+        }
+        ImageLoc::Path(path) => {
+            cx.attr("src", path);
+            if let Some((width, height)) = super::image_size::dimensions(path) {
+                cx.attr("width", &width.to_string());
+                cx.attr("height", &height.to_string());
+            }
+        }
+        ImageLoc::Rejected(message) => cx.warn(message),
+    }
+    cx.attr("alt", &alt);
+    cx.attr("loading", "lazy");
+    cx.void("img")
 }
 
 fn emit_glow(cx: &mut ElementCx) -> Result<(), HtmlError> {

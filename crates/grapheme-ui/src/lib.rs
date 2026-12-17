@@ -53,11 +53,13 @@ pub mod guest;
 #[cfg(feature = "html")]
 pub mod html;
 mod load;
+mod media;
 mod project;
 mod registry;
 pub mod shell;
 mod style;
 mod surface;
+mod syntax;
 pub mod testing;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "desktop")))]
 mod watch;

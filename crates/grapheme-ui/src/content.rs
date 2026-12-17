@@ -5,12 +5,14 @@
 //! no new `style { }` properties.
 
 use rndr_core::{
-    AccessMark, AccessRole, Axis, CodeLanguage, Color, Entity, Focus, Focusable, ImageView, Input,
-    Key, KeyEvent, Label, Layout, LinkActivated, LogicalKey, MarkdownPlugin, MarkdownTheme,
-    MarkdownView, NamedKey, PointerButton, Scroll, Selectable, SelectablePlugin, Semantics, Size,
-    Spans, TextOverflow, TextSpan, TextStyle, Theme, World, ancestor_with, check_url, children_of,
-    code_spans, despawn, events, hit_test, markdown_view, request_open_url, set_parent, theme_of,
+    AccessMark, AccessRole, Axis, Color, Entity, Focus, Focusable, ImageView, Input, Key, KeyEvent,
+    Label, Layout, LinkActivated, LogicalKey, MarkdownPlugin, MarkdownTheme, MarkdownView,
+    NamedKey, PointerButton, Scroll, Selectable, SelectablePlugin, Semantics, Size, Spans,
+    TextOverflow, TextSpan, TextStyle, Theme, World, ancestor_with, check_url, children_of,
+    despawn, events, hit_test, markdown_view, request_open_url, set_parent, theme_of,
 };
+
+use crate::media::{self, ImageLoc};
 use rndr_view::{
     CatalogElement, Diagnostic as ViewDiagnostic, ElementAdapter, ProjectCtx, Projected, PropSlot,
     ViewError, ViewNode,
@@ -38,6 +40,11 @@ struct ImageState {
     id: u64,
 }
 impl rndr_core::Component for ImageState {}
+
+/// Caption shown when `src` is an `http` or `https` URL. The native renderer
+/// does not fetch the bytes; the label is the placeholder.
+struct ImagePlaceholder;
+impl rndr_core::Component for ImagePlaceholder {}
 
 /// Press that started on a [`OpenUrl`], remembered until release.
 #[derive(Clone, Copy, Default)]
@@ -341,9 +348,8 @@ fn sync_code(ctx: &mut ProjectCtx<'_>, entity: Entity, node: &dyn ViewNode) {
         Some(body) => body,
         None => spawn_body(ctx.world, entity),
     };
-    let lang = CodeLanguage::from_info(&language);
     let code_color = theme.code;
-    let spans = code_spans(&code, lang, &theme.code_palette());
+    let spans = crate::syntax::spans(&code, &language, &theme.code_palette());
     if let Some(label) = ctx.world.get_mut::<Label>(body) {
         label.text = code;
         label.color = Some(code_color);
@@ -462,7 +468,7 @@ fn sync_image(ctx: &mut ProjectCtx<'_>, entity: Entity, node: &dyn ViewNode) {
     ctx.world.insert(entity, ImageView::new(id));
     ctx.world.insert(entity, AccessMark(AccessRole::Image));
     let name = if !alt.is_empty() {
-        alt
+        alt.clone()
     } else if !src.is_empty() {
         src.clone()
     } else {
@@ -476,8 +482,75 @@ fn sync_image(ctx: &mut ProjectCtx<'_>, entity: Entity, node: &dyn ViewNode) {
             readonly: true,
         },
     );
-    if changed {
-        try_load_image(ctx, node, id, &src);
+    sync_image_source(ctx, node, entity, id, &src, &alt, changed);
+}
+
+fn sync_image_source(
+    ctx: &mut ProjectCtx<'_>,
+    node: &dyn ViewNode,
+    entity: Entity,
+    id: u64,
+    src: &str,
+    alt: &str,
+    changed: bool,
+) {
+    match media::locate_image(src) {
+        ImageLoc::Empty => {
+            clear_placeholder(ctx.world, entity);
+            if changed {
+                warn(ctx, node, "src", "empty image source");
+            }
+        }
+        ImageLoc::Remote(_) => show_placeholder(ctx.world, entity, alt),
+        ImageLoc::Path(path) => {
+            clear_placeholder(ctx.world, entity);
+            if changed {
+                #[cfg(any(feature = "desktop", feature = "capture"))]
+                load_image_file(ctx, node, id, path);
+                #[cfg(not(any(feature = "desktop", feature = "capture")))]
+                {
+                    let _ = (id, path);
+                }
+            }
+        }
+        ImageLoc::Rejected(message) => {
+            clear_placeholder(ctx.world, entity);
+            if changed {
+                warn(ctx, node, "src", message);
+            }
+        }
+    }
+}
+
+fn show_placeholder(world: &mut World, entity: Entity, alt: &str) {
+    let fill = reading_theme(world).inline_bg;
+    world.insert(entity, fill);
+    let caption = if alt.is_empty() {
+        "Image".to_string()
+    } else {
+        alt.to_string()
+    };
+    let child = match child_with::<ImagePlaceholder>(world, entity) {
+        Some(child) => child,
+        None => {
+            let child = world.spawn((
+                ImagePlaceholder,
+                Label::new("").overflow(TextOverflow::Visible),
+                text_layout(),
+            ));
+            set_parent(world, child, entity);
+            child
+        }
+    };
+    if let Some(label) = world.get_mut::<Label>(child) {
+        label.text = caption;
+    }
+}
+
+fn clear_placeholder(world: &mut World, entity: Entity) {
+    if let Some(child) = child_with::<ImagePlaceholder>(world, entity) {
+        despawn(world, child);
+        world.remove::<Color>(entity);
     }
 }
 
@@ -501,29 +574,6 @@ fn image_id(key: &str) -> u64 {
     hash | 1
 }
 
-fn try_load_image(ctx: &mut ProjectCtx<'_>, node: &dyn ViewNode, id: u64, src: &str) {
-    let src = src.trim();
-    if src.is_empty() {
-        warn(ctx, node, "src", "empty image source");
-        return;
-    }
-    if is_remote(src) {
-        warn(
-            ctx,
-            node,
-            "src",
-            "remote images are not fetched; pass a filesystem path",
-        );
-        return;
-    }
-    #[cfg(any(feature = "desktop", feature = "capture"))]
-    load_image_file(ctx, node, id, src);
-    #[cfg(not(any(feature = "desktop", feature = "capture")))]
-    {
-        let _ = (id, src);
-    }
-}
-
 #[cfg(any(feature = "desktop", feature = "capture"))]
 fn load_image_file(ctx: &mut ProjectCtx<'_>, node: &dyn ViewNode, id: u64, src: &str) {
     match std::fs::read(src) {
@@ -535,17 +585,6 @@ fn load_image_file(ctx: &mut ProjectCtx<'_>, node: &dyn ViewNode, id: u64, src: 
             format!("could not read image '{src}': {err}"),
         ),
     }
-}
-
-fn is_remote(src: &str) -> bool {
-    let Some((scheme, _)) = src.split_once(':') else {
-        return false;
-    };
-    // A Windows drive letter is a single ASCII letter, not a URL scheme.
-    if scheme.len() == 1 && scheme.chars().all(|c| c.is_ascii_alphabetic()) {
-        return false;
-    }
-    matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
 }
 
 fn open_activated_links(world: &mut World) {
