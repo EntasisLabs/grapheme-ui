@@ -1,16 +1,26 @@
-//! Store session on a worker thread.
+//! Store session.
 //!
-//! The UI thread sends action ids and receives snapshots. A task `apply`
-//! notifies [`grapheme_runtime::StoreSession::set_commit_observer`] before the
-//! next step, and the worker waits until the UI has accepted that snapshot.
-//! The UI presents the frame before acknowledging, so a blocking capability
-//! does not freeze Update and `pending` is on screen before `ready`.
+//! Native targets run the session on a worker thread. The UI thread sends
+//! action ids and receives snapshots. A task `apply` notifies
+//! [`grapheme_runtime::StoreSession::set_commit_observer`] before the next
+//! step, and the worker waits until the UI has accepted that snapshot. The UI
+//! presents the frame before acknowledging, so a blocking capability does not
+//! freeze Update and `pending` is on screen before `ready`.
+//!
+//! `wasm32-unknown-unknown` has no threads. [`SessionBridge::spawn`] runs the
+//! same commands on the caller. The observer records each step and returns
+//! immediately, because waiting for an ack would park the only thread. The
+//! task, including a blocking capability, finishes before the browser paints.
+//! Queued snapshots are projected after that, one frame at a time.
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use grapheme_runtime::{AppSnapshot, StoreCommit};
 use grapheme_sdk::{GraphemeSdkError, GraphemeStoreSession};
@@ -74,7 +84,12 @@ pub(crate) struct SessionBridge {
     cmds: Sender<Cmd>,
     events: Receiver<Event>,
     acks: Sender<()>,
+    /// Native worker. Wasm runs [`InlineSession`] on the caller instead.
+    #[cfg(not(target_arch = "wasm32"))]
     join: Option<JoinHandle<()>>,
+    /// Session state for the caller-thread pump. Unused on native targets.
+    #[cfg(target_arch = "wasm32")]
+    inline: Mutex<InlineSession>,
     /// Set while [`SessionBridge::checkout`] has the session on this thread.
     local: Option<GraphemeStoreSession>,
     queue: VecDeque<Job>,
@@ -140,17 +155,41 @@ impl SessionBridge {
             events: event_tx,
             wake: Arc::clone(&wake),
         };
+        #[cfg(not(target_arch = "wasm32"))]
         let join = thread::Builder::new()
             .name("grapheme-session".into())
             .spawn(move || worker::<TIMED>(session, cmd_rx, outbox, ack_rx))
             .map_err(|err| {
                 GraphemeUiError::Usage(format!("failed to start the session thread: {err}"))
             })?;
+        #[cfg(target_arch = "wasm32")]
+        let inline = {
+            let acks = Arc::new(Mutex::new(ack_rx));
+            let acked = Arc::new(Mutex::new(Duration::ZERO));
+            let mut session = session;
+            install_observer::<TIMED>(
+                &mut session,
+                outbox.clone(),
+                Arc::clone(&acks),
+                Arc::clone(&acked),
+            );
+            Mutex::new(InlineSession {
+                timed: TIMED,
+                slot: Some(session),
+                cmds: cmd_rx,
+                acks,
+                acked,
+                outbox,
+            })
+        };
         Ok(Self {
             cmds: cmd_tx,
             events: event_rx,
             acks: ack_tx,
+            #[cfg(not(target_arch = "wasm32"))]
             join: Some(join),
+            #[cfg(target_arch = "wasm32")]
+            inline,
             local: None,
             queue: VecDeque::new(),
             inflight: false,
@@ -248,7 +287,13 @@ impl SessionBridge {
     /// into the next step or capability. Update must not block after this.
     pub(crate) fn prepare_frame(&mut self) {
         if self.ack_owed {
-            let _ = self.acks.send(());
+            // Wasm already finished the task on the caller. An ack would sit
+            // unread on the channel. The flag still switches the next poll to
+            // `try_recv`, so a queued step is taken without parking.
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = self.acks.send(());
+            }
             self.ack_owed = false;
             self.awaiting_capability = true;
         }
@@ -272,7 +317,10 @@ impl SessionBridge {
     /// Let the worker leave the commit observer. Call this once per `Step`
     /// received on the synchronous path; the worker is waiting on this ack.
     pub(crate) fn release_worker(&mut self) {
-        let _ = self.acks.send(());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = self.acks.send(());
+        }
         self.ack_owed = false;
         self.awaiting_capability = false;
     }
@@ -293,7 +341,7 @@ impl SessionBridge {
                 Err(TryRecvError::Disconnected) => Err(stopped()),
             }
         } else {
-            let event = self.events.recv().map_err(|_| stopped())?;
+            let event = self.recv_raw()?;
             self.interpret(event).map(Some)
         }
     }
@@ -303,7 +351,7 @@ impl SessionBridge {
         if let Some(done) = self.parked.pop_front() {
             return Ok(done);
         }
-        let event = self.events.recv().map_err(|_| stopped())?;
+        let event = self.recv_raw()?;
         self.interpret(event)
     }
 
@@ -396,11 +444,40 @@ impl SessionBridge {
     }
 
     fn send(&self, cmd: Cmd) -> Result<(), GraphemeUiError> {
-        self.cmds.send(cmd).map_err(|_| stopped())
+        self.cmds.send(cmd).map_err(|_| stopped())?;
+        // The native worker is already blocked in `recv`. On wasm nothing else
+        // will run the command, so pump it before the caller waits for an event.
+        #[cfg(target_arch = "wasm32")]
+        self.pump();
+        Ok(())
     }
 
     fn recv_raw(&mut self) -> Result<Event, GraphemeUiError> {
-        self.events.recv().map_err(|_| stopped())
+        #[cfg(target_arch = "wasm32")]
+        {
+            // `recv` parks when the queue is empty, and parking panics on
+            // wasm32-unknown-unknown. The pump runs before this, so an event
+            // is either queued or the command produced nothing.
+            match self.events.try_recv() {
+                Ok(event) => Ok(event),
+                Err(TryRecvError::Empty) => {
+                    Err(GraphemeUiError::Usage("session produced no event".into()))
+                }
+                Err(TryRecvError::Disconnected) => Err(stopped()),
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.events.recv().map_err(|_| stopped())
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn pump(&self) {
+        self.inline
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .pump();
     }
 }
 
@@ -414,9 +491,12 @@ impl Drop for SessionBridge {
         let (closed, _) = mpsc::channel();
         drop(std::mem::replace(&mut self.acks, closed));
         let _ = self.cmds.send(Cmd::Shutdown);
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(handle) = self.join.take() {
             let _ = handle.join();
         }
+        #[cfg(target_arch = "wasm32")]
+        self.pump();
     }
 }
 
@@ -424,6 +504,7 @@ fn stopped() -> GraphemeUiError {
     GraphemeUiError::Usage("grapheme session thread stopped".into())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn worker<const TIMED: bool>(
     mut session: GraphemeStoreSession,
     cmds: Receiver<Cmd>,
@@ -440,61 +521,103 @@ fn worker<const TIMED: bool>(
     );
     let mut slot = Some(session);
     while let Ok(cmd) = cmds.recv() {
-        match cmd {
-            Cmd::Shutdown => break,
-            Cmd::Checkin(mut session) => {
-                install_observer::<TIMED>(
-                    &mut session,
-                    events.clone(),
-                    Arc::clone(&acks),
-                    Arc::clone(&acked),
-                );
-                slot = Some(*session);
+        if !apply::<TIMED>(&mut slot, cmd, &events, &acks, &acked) {
+            break;
+        }
+    }
+}
+
+/// One command. `false` means the worker should stop, matching the old `break`.
+fn apply<const TIMED: bool>(
+    slot: &mut Option<grapheme_sdk::GraphemeStoreSession>,
+    cmd: Cmd,
+    events: &Outbox,
+    acks: &Arc<Mutex<Receiver<()>>>,
+    acked: &Arc<Mutex<Duration>>,
+) -> bool {
+    match cmd {
+        Cmd::Shutdown => false,
+        Cmd::Checkin(mut session) => {
+            install_observer::<TIMED>(
+                &mut session,
+                events.clone(),
+                Arc::clone(acks),
+                Arc::clone(acked),
+            );
+            *slot = Some(*session);
+            true
+        }
+        Cmd::Checkout => {
+            if let Some(mut session) = slot.take() {
+                session.set_commit_observer(None);
+                events.send(Event::CheckedOut(Box::new(session)))
+            } else {
+                true
             }
-            Cmd::Checkout => {
-                if let Some(mut session) = slot.take() {
-                    session.set_commit_observer(None);
-                    if !events.send(Event::CheckedOut(Box::new(session))) {
-                        break;
-                    }
-                }
-            }
-            Cmd::AppSnapshot => {
-                let started = mark::<TIMED>();
-                let result = match slot.as_mut() {
-                    Some(session) => session.app_snapshot(),
-                    None => Err(GraphemeSdkError::Contract("session is checked out".into())),
-                };
-                let eval_time = since::<TIMED>(started);
-                if !events.send(Event::Snapshot { result, eval_time }) {
-                    break;
-                }
-            }
-            Cmd::Invoke(job) => {
-                let Some(session) = slot.as_mut() else {
-                    let err = GraphemeSdkError::Contract("session is checked out".into());
-                    let _ = events.send(Event::Finished(Box::new(Finished {
-                        result: Err(err),
-                        snapshot: Err(GraphemeSdkError::Contract("session is checked out".into())),
-                        eval_time: Duration::ZERO,
-                    })));
-                    continue;
-                };
-                *lock_time(&acked) = Duration::ZERO;
-                let started = mark::<TIMED>();
-                let result = session.invoke_action(&job.id, job.payload);
-                // Waiting for the UI to accept a step is not interpreter time.
-                let invoke_time = since::<TIMED>(started).saturating_sub(*lock_time(&acked));
-                let started = mark::<TIMED>();
-                let snapshot = session.app_snapshot();
-                let eval_time = invoke_time.max(since::<TIMED>(started));
-                if !events.send(Event::Finished(Box::new(Finished {
-                    result,
-                    snapshot,
-                    eval_time,
-                }))) {
-                    break;
-                }
+        }
+        Cmd::AppSnapshot => {
+            let started = mark::<TIMED>();
+            let result = match slot.as_mut() {
+                Some(session) => session.app_snapshot(),
+                None => Err(GraphemeSdkError::Contract("session is checked out".into())),
+            };
+            let eval_time = since::<TIMED>(started);
+            events.send(Event::Snapshot { result, eval_time })
+        }
+        Cmd::Invoke(job) => {
+            let Some(session) = slot.as_mut() else {
+                let err = GraphemeSdkError::Contract("session is checked out".into());
+                let _ = events.send(Event::Finished(Box::new(Finished {
+                    result: Err(err),
+                    snapshot: Err(GraphemeSdkError::Contract("session is checked out".into())),
+                    eval_time: Duration::ZERO,
+                })));
+                return true;
+            };
+            *lock_time(acked) = Duration::ZERO;
+            let started = mark::<TIMED>();
+            let result = session.invoke_action(&job.id, job.payload);
+            // Waiting for the UI to accept a step is not interpreter time.
+            let invoke_time = since::<TIMED>(started).saturating_sub(*lock_time(acked));
+            let started = mark::<TIMED>();
+            let snapshot = session.app_snapshot();
+            let eval_time = invoke_time.max(since::<TIMED>(started));
+            events.send(Event::Finished(Box::new(Finished {
+                result,
+                snapshot,
+                eval_time,
+            })))
+        }
+    }
+}
+
+/// Caller-thread session. Commands are pumped from [`SessionBridge::send`]
+/// because a blocking `recv` on an empty channel panics on wasm.
+#[cfg(target_arch = "wasm32")]
+struct InlineSession {
+    timed: bool,
+    slot: Option<grapheme_sdk::GraphemeStoreSession>,
+    cmds: Receiver<Cmd>,
+    acks: Arc<Mutex<Receiver<()>>>,
+    acked: Arc<Mutex<Duration>>,
+    outbox: Outbox,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl InlineSession {
+    fn pump(&mut self) {
+        loop {
+            let cmd = match self.cmds.try_recv() {
+                Ok(cmd) => cmd,
+                Err(_) => break,
+            };
+            let keep = if self.timed {
+                apply::<true>(&mut self.slot, cmd, &self.outbox, &self.acks, &self.acked)
+            } else {
+                apply::<false>(&mut self.slot, cmd, &self.outbox, &self.acks, &self.acked)
+            };
+            if !keep {
+                break;
             }
         }
     }
@@ -532,10 +655,20 @@ fn install_observer<const TIMED: bool>(
             }) {
                 return;
             }
-            let waited = mark::<TIMED>();
-            let guard = acks.lock().unwrap_or_else(|err| err.into_inner());
-            let _ = guard.recv();
-            *lock_time(&acked) += since::<TIMED>(waited);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let waited = mark::<TIMED>();
+                let guard = acks.lock().unwrap_or_else(|err| err.into_inner());
+                let _ = guard.recv();
+                *lock_time(&acked) += since::<TIMED>(waited);
+            }
+            // The caller is inside this invoke. Parking on the ack would wait
+            // for a send that cannot run until the invoke returns. Hold the
+            // channels so this stays an `Fn` and the parameters stay used.
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = (&acks, &acked);
+            }
         }
     })));
 }

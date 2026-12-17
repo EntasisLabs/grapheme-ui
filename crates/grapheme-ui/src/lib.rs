@@ -53,7 +53,7 @@ pub mod shell;
 mod style;
 mod surface;
 pub mod testing;
-#[cfg(any(test, feature = "desktop"))]
+#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "desktop")))]
 mod watch;
 
 pub use drive::drain_driven;

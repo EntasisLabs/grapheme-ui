@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 use std::path::Path;
 
@@ -61,8 +61,9 @@ pub const ERROR_OVERLAY_KEY: &str = "__grapheme_error_overlay";
 /// - **Full app:** the window's root content is a surface.
 /// - **Embed:** an rndr component hosts the surface as a child.
 pub struct GraphemeSurface {
-    /// Store session, on a worker thread. The UI thread sends actions and
-    /// applies the snapshots that come back.
+    /// Store session. Native targets keep it on a worker thread. wasm32 runs
+    /// it on the caller. The UI sends actions and applies the snapshots that
+    /// come back.
     bridge: SessionBridge,
     glyph: String,
     /// Host-owned container under the caller's parent.

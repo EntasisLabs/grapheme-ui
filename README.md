@@ -76,6 +76,26 @@ Manual checklist when a display is available:
 4. Click Increment again, then Add 5. The label becomes `Count: 7 (doubled: 14)`.
 5. Close the window. The process exits.
 
+## Browser
+
+`examples/web` mounts the same `CounterApp` glyph and, with the `web` feature, starts it through rndr's WebGPU canvas runner (`rndr_render::run`). The page provides `<canvas id="rndr">`. rndr draws into that canvas. A headless check, `mounted_counter_label`, mounts the glyph and invokes Increment without a GPU. `cargo test -p counter-web` runs that check on the host.
+
+wasm32 runs the store session on the calling thread. A plain mutation (Increment, Add 5) finishes inside the click's Update, and the label changes on that frame. A task `apply` is queued and projected on later frames, but the task body runs to completion before the browser paints. A capability that blocks the calling thread does not return to the event loop. The file watcher is native-only, so `grapheme-ui dev` stays a desktop command. Clocks go through `web-time` (`performance.now` in the browser).
+
+The page needs a browser that can create a WebGPU adapter, and it must be served over HTTP. Wasm modules do not load from `file://`. `navigator.gpu` alone is not enough: rndr stops when `requestAdapter` returns nothing.
+
+```sh
+rustup target add wasm32-unknown-unknown
+# wasm-bindgen must match the wasm-bindgen crate in Cargo.lock (0.2.130).
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+scripts/web-build.sh
+python3 -m http.server -d examples/web 8000
+```
+
+Open `http://127.0.0.1:8000`. The canvas shows `Count: 0 (doubled: 0)` with Increment and Add 5. Click Increment and the label becomes `Count: 1 (doubled: 2)`.
+
+`PROFILE=debug scripts/web-build.sh` builds the debug wasm. The script writes `examples/web/pkg/`, which is gitignored.
+
 ## Accessibility
 
 After layout, every projected button is an `AccessRole::Button` in `rndr_core::access_tree`, every projected text node is an `AccessRole::Label`, and every projected text field is an `AccessRole::TextInput` whose name is the `label` prop. The role comes from the rndr widget (`Button`, `Label`, `TextField`), and `GraphemeNode.role` repeats the View IR role on the same entity (`button`, `text`, `textbox`). `cargo test -p grapheme-ui --test access` checks both, including after a click changes the label.
