@@ -1,0 +1,25 @@
+// Reading surface: scroll, a native link, markdown, highlighted code, an image.
+// Names and props are catalog entries. `$heading` is a tag-injected store value.
+state Page {
+  heading: String = "Grapheme"
+}
+
+mutation Keep on Page {
+  apply { heading: $heading }
+}
+
+view PageView on Page {
+  page: Scroll {
+    body: Column(gap: 12) {
+      title: Text(content: $heading, role: "title")
+      docs: Link(label: "Quickstart", href: "https://grapheme-lang.org/docs/quickstart")
+      copy: Markdown(content: "# Hello\n\nA typed workflow language.")
+      sample: CodeBlock(title: "release.gr", language: "rust", code: "fn main() {}")
+      mark: Image(src: "mark.png", alt: "Grapheme mark")
+    }
+  }
+}
+
+glyph PageApp on Page {
+  PageView
+}

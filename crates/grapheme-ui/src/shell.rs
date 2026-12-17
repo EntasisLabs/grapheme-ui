@@ -10,7 +10,8 @@
 //! [`Shell::new`] uses [`GuestManifest::standalone`]:
 //!
 //! - every element in [`crate::AdapterRegistry::standard`], which includes the
-//!   `rndr_view` catalog (`Card`, `Switch`, `Slider`, …);
+//!   `rndr_view` catalog (`Card`, `Switch`, `Slider`, …) and the reading
+//!   elements (`Scroll`, `Link`, `Markdown`, `CodeBlock`, `Image`);
 //! - every op the program exposes or binds;
 //! - every store field, for read and write;
 //! - `style` roles resolved through the host `UiTheme`;

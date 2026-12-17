@@ -296,6 +296,36 @@ mod tests {
         assert_eq!(count("Switch"), 1);
         assert_eq!(count("Slider"), 1);
         assert_eq!(count("Column"), 1);
+        assert_eq!(count("Scroll"), 1);
+        assert_eq!(count("Link"), 1);
+        assert_eq!(count("Markdown"), 1);
+        assert_eq!(count("CodeBlock"), 1);
+        assert_eq!(count("Image"), 1);
+
+        let link = elements
+            .iter()
+            .find(|element| element["name"] == "Link")
+            .unwrap();
+        let link_props: Vec<_> = link["props"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|prop| prop["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(link_props, ["label", "href"]);
+        assert_eq!(link["children"], false);
+
+        let code = elements
+            .iter()
+            .find(|element| element["name"] == "CodeBlock")
+            .unwrap();
+        let code_props: Vec<_> = code["props"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|prop| prop["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(code_props, ["code", "title", "language"]);
 
         let button = elements
             .iter()

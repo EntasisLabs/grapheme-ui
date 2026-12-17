@@ -39,6 +39,7 @@
 
 mod bridge;
 mod catalog;
+mod content;
 #[cfg(feature = "desktop")]
 pub mod desktop;
 mod drive;
