@@ -202,6 +202,13 @@ cargo test -p grapheme-ui --test html
 UPDATE_HTML=1 cargo test -p grapheme-ui --test html
 ```
 
+`examples/site/landing.gr` is the grapheme-lang.org landing page in this catalog. `scripts/site-build.sh` writes `site-out/index.html` with the live title, description, canonical URL, and Open Graph tags. `examples/site/GAPS.md` lists what the page cannot express. The counter on that page exposes `Increment` and stamps `data-gr-key`; the static document does not run the click.
+
+```sh
+scripts/site-build.sh
+python3 -m http.server -d site-out 8000
+```
+
 ## Hydration
 
 `examples/hydrate` is the counter page from `grapheme-ui html`, then a wasm session that makes it live. The wasm build does not link rndr's canvas and does not call WebGPU. Serve the directory over HTTP and open it. The label reads `Count: 0 (doubled: 0)`. Click Increment and the same text node becomes `Count: 1 (doubled: 2)`.

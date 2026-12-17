@@ -1,0 +1,362 @@
+// Landing page for grapheme-lang.org, written with the catalog that exists
+// today: layout, reading elements, rndr-view widgets, and style { }.
+// No new syntax. See examples/site/GAPS.md for what this file cannot say.
+
+struct LinkItem {
+  label: String
+  href: String
+}
+
+state Site {
+  count: Int = 0
+  derive double: Int = $count * 2
+
+  nav: [LinkItem] = [
+    { label: "Docs", href: "https://grapheme-lang.org/docs/why-grapheme" },
+    { label: "Tutorials", href: "https://grapheme-lang.org/docs/tutorials" },
+    { label: "Playground", href: "https://grapheme-lang.org/playground" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+  learn: [LinkItem] = [
+    { label: "Why Grapheme", href: "https://grapheme-lang.org/docs/why-grapheme" },
+    { label: "Quickstart", href: "https://grapheme-lang.org/docs/quickstart" },
+    { label: "Language tour", href: "https://grapheme-lang.org/docs/language-tour" },
+    { label: "Tutorials", href: "https://grapheme-lang.org/docs/tutorials" }
+  ]
+  tools: [LinkItem] = [
+    { label: "Playground", href: "https://grapheme-lang.org/playground" },
+    { label: "Examples", href: "https://github.com/EntasisLabs/grapheme/tree/main/examples" },
+    { label: "VS Code", href: "https://github.com/EntasisLabs/grapheme/tree/main/extensions/grapheme-vscode" },
+    { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
+  ]
+  design: [LinkItem] = [
+    { label: "RFCs", href: "https://github.com/EntasisLabs/grapheme/tree/main/docs/internal/rfc" },
+    { label: "Architecture", href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/internal/architecture.md" },
+    { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
+  ]
+}
+
+mutation Increment on Site {
+  apply { count: $count + 1 }
+}
+
+view SiteNav on Site {
+  bar: Column {
+    style { width: fill, align: stretch, fill: "#f5f2ea" }
+    inner: Row {
+      style {
+        width: fill
+        height: 56
+        align: center
+        justify: space_between
+        padding: { x: 32 }
+        max: { width: 1216 }
+      }
+      brand: Row {
+        style { gap: 9, align: center }
+        mark: Stack {
+          style { width: 24, height: 24 }
+          plate: Column {
+            style { width: fill, height: fill, fill: "#1f3528" }
+          }
+          glyph: Column {
+            style { width: fill, height: fill, align: center, justify: center }
+            sigil: Text(content: "|>", role: "code") {
+              style { size: 11, weight: semibold, color: "#f5f2ea", fill: transparent }
+            }
+          }
+        }
+        home: Link(label: "grapheme", href: "https://grapheme-lang.org/") {
+          style { size: 16, weight: semibold, color: "#1f3528" }
+        }
+      }
+      links: Row {
+        style { gap: 24, align: center }
+        for $item in $nav key $item.label {
+          Link(label: $item.label, href: $item.href) {
+            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
+          }
+        }
+      }
+    }
+    rule: Divider
+  }
+}
+
+view Hero on Site {
+  section: Column {
+    style { width: fill, align: stretch, padding: { top: 64, bottom: 28 }, gap: 18 }
+    title: Text(content: "A typed workflow language with capability-gated side effects.", role: "title") {
+      style { color: "#1f3528", max: { width: 640 } }
+    }
+    lede: Text(content: "Compiles to a verified artifact. Runs one recorded step at a time. Calls only what the host has granted. Below, the real compiler and runtime in Wasm.", role: "reading") {
+      style { size: 16, color: "#4f6656", max: { width: 680 } }
+    }
+    cta: Row {
+      style { gap: 22, align: center }
+      play: Link(label: "Open the playground", href: "https://grapheme-lang.org/playground") {
+        style {
+          width: hug
+          padding: { x: 18, y: 11 }
+          fill: "#1f3528"
+          color: "#f5f2ea"
+          size: 15
+          weight: medium
+          hover { fill: "#172a1f", color: "#f5f2ea" }
+        }
+      }
+      quiet: Link(label: "Install the CLI →", href: "https://grapheme-lang.org/docs/quickstart") {
+        style { size: 15, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
+      }
+    }
+  }
+}
+
+view ReleaseRun on Site {
+  section: Column(label: "Live run") {
+    style { width: fill, align: stretch, padding: { bottom: 72 } }
+    panel: Row {
+      style { width: fill, align: stretch, fill: "#171614" }
+      source: CodeBlock(
+        title: "release.gr",
+        language: "grapheme",
+        code: "import core from \"grapheme/core\"
+
+struct Release {
+  service: String
+  step: Float
+  status: String
+}
+
+glyph Main { Rollout }
+
+query Rollout on Any -> Release {
+  Release { service: \"checkout\", step: 0.0, status: \"ramping\" }
+  |> Ramp
+}
+
+iterator Ramp on Release -> Release @core_default @loop(max: 10, merge: \"replace\") {
+  match $state.status {
+    case complete => return
+    default => Advance
+  }
+}
+
+mutation Advance on Release -> Release @core_default {
+  inc_field(field: \"step\")
+  |> if $state.step >= 3.0 then set { status: \"complete\" } else set { status: \"ramping\" }
+}
+"
+      ) {
+        style { width: fill }
+      }
+      trace: Column {
+        style { width: 320, fill: "#1e1d1a", padding: 18, gap: 12 }
+        head: Row {
+          style { width: fill, justify: space_between, align: center }
+          status: Text(content: "ok", role: "label") {
+            style { size: 12, weight: medium, color: "#a8d5b3" }
+          }
+          meta: Text(content: "15 steps", role: "caption") {
+            style { color: "#8e9a91" }
+          }
+        }
+        label: Text(content: "FINAL STATE", role: "overline") {
+          style { color: "#626c65" }
+        }
+        // Newlines in Text collapse. The recorded value is still the one the
+        // site shows after release.gr runs.
+        result: Text(content: "{ \"service\": \"checkout\", \"status\": \"complete\", \"step\": 3 }", role: "code") {
+          style { size: 13, color: "#ece8df", fill: transparent }
+        }
+        edit: Link(label: "edit in playground →", href: "https://grapheme-lang.org/playground?example=rollout") {
+          style { size: 12, color: "#ece8df", hover { color: "#a8d5b3" } }
+        }
+      }
+    }
+  }
+}
+
+view Refusal on Site {
+  section: Column {
+    style { width: fill, align: stretch, padding: { top: 48, bottom: 72 }, gap: 28 }
+    rule: Divider
+    body: Row {
+      style { width: fill, gap: 40, align: start }
+      copy: Column {
+        style { width: fill, gap: 12, align: stretch }
+        eyebrow: Text(content: "FAILS CLOSED", role: "overline") {
+          style { color: "#4f6656" }
+        }
+        heading: Text(content: "Call a module the host didn't grant, and the run stops there.", role: "heading") {
+          style { color: "#1f3528", max: { width: 460 } }
+        }
+        detail: Markdown(content: "This host grants only the Wasm stdlib. `http.get` compiles, then is refused at step 01.")
+      }
+      run: Column {
+        style { width: fill, align: stretch, fill: "#171614" }
+        source: CodeBlock(
+          title: "needs-http.gr",
+          language: "grapheme",
+          code: "import http from \"grapheme/http\"
+
+query NeedsHttp {
+  http.get(url: \"https://example.com\")
+}
+"
+        ) {
+          style { width: fill }
+        }
+        trace: Column {
+          style { width: fill, fill: "#1e1d1a", padding: 18, gap: 10 }
+          status: Text(content: "refused · step 01", role: "label") {
+            style { size: 12, weight: medium, color: "#e8a07a" }
+          }
+          message: Text(content: "capability 'http.get' is outside the Wasm stdlib profile; host must provide grapheme.runtime.host.v1::call.capability", role: "code") {
+            style { size: 13, color: "#e8a07a", fill: transparent }
+          }
+        }
+      }
+    }
+  }
+}
+
+view NextStep on Site {
+  section: Column {
+    style { width: fill, align: stretch, padding: { top: 48, bottom: 64 }, gap: 20 }
+    rule: Divider
+    heading: Text(content: "Next: change release.gr and run it.", role: "heading") {
+      style { color: "#1f3528", max: { width: 640 } }
+    }
+    play: Link(label: "Open the playground", href: "https://grapheme-lang.org/playground?example=rollout") {
+      style {
+        width: hug
+        padding: { x: 18, y: 11 }
+        fill: "#1f3528"
+        color: "#f5f2ea"
+        size: 15
+        weight: medium
+        hover { fill: "#172a1f", color: "#f5f2ea" }
+      }
+    }
+    install: Column {
+      style { width: fill, gap: 6, align: stretch }
+      label: Text(content: "CLI", role: "caption") {
+        style { color: "#4f6656" }
+      }
+      command: Text(content: "cargo install --git https://github.com/entasislabs/grapheme.git grapheme-cli --bin grapheme", role: "code") {
+        style { size: 13, color: "#1f3528", fill: transparent }
+      }
+      docs: Link(label: "Quickstart →", href: "https://grapheme-lang.org/docs/quickstart") {
+        style { size: 14, weight: medium, color: "#1f3528" }
+      }
+    }
+  }
+}
+
+// The one control this page can actually run. grapheme-ui html paints the
+// count and stamps data-gr-key / data-gr-on-click. It does not execute the click.
+view CounterDemo on Site {
+  section: Column {
+    style { width: fill, align: stretch, padding: { bottom: 64 }, gap: 14 }
+    rule: Divider
+    eyebrow: Text(content: "ON THIS PAGE", role: "overline") {
+      style { color: "#4f6656" }
+    }
+    heading: Text(content: "A counter the wasm runtime can drive.", role: "heading") {
+      style { color: "#1f3528", max: { width: 640 } }
+    }
+    note: Text(content: "Increment is exposed. The document paints the count and the action id. A runtime that attaches to data-gr-key can invoke it; this static page does not run the click.", role: "reading") {
+      style { size: 16, color: "#4f6656", max: { width: 680 } }
+    }
+    row: Row {
+      style { gap: 16, align: center }
+      value: Text(content: "Count: {$count} (doubled: {$double})", role: "label") {
+        style { size: 16, color: "#1f3528" }
+      }
+      increment: Button(label: "Increment", variant: "primary") {
+        on click: Increment
+        style {
+          padding: { x: 18, y: 11 }
+          fill: "#1f3528"
+          color: "#f5f2ea"
+          hover { fill: "#172a1f", color: "#f5f2ea" }
+          pressed { fill: "#172a1f" }
+        }
+      }
+    }
+  }
+}
+
+view SiteFoot on Site {
+  foot: Column {
+    style { width: fill, align: stretch, fill: "#f5f2ea", padding: { top: 8, bottom: 32 }, gap: 28 }
+    rule: Divider
+    cols: Row {
+      style { width: fill, gap: 32, align: start, padding: { x: 32 } }
+      brand: Column {
+        style { width: fill, gap: 8, align: stretch }
+        name: Text(content: "grapheme", role: "label") {
+          style { size: 16, weight: semibold, color: "#1f3528" }
+        }
+        blurb: Text(content: "Governed workflows, in Rust. Apache-2.0. Entasis Labs.", role: "reading") {
+          style { size: 14, color: "#4f6656", max: { width: 360 } }
+        }
+      }
+      learn_col: Column {
+        style { width: fill, gap: 8, align: stretch }
+        heading: Text(content: "LEARN", role: "overline") { style { color: "#4f6656" } }
+        for $item in $learn key $item.label {
+          Link(label: $item.label, href: $item.href) {
+            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
+          }
+        }
+      }
+      tools_col: Column {
+        style { width: fill, gap: 8, align: stretch }
+        heading: Text(content: "USE", role: "overline") { style { color: "#4f6656" } }
+        for $item in $tools key $item.label {
+          Link(label: $item.label, href: $item.href) {
+            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
+          }
+        }
+      }
+      design_col: Column {
+        style { width: fill, gap: 8, align: stretch }
+        heading: Text(content: "DESIGN", role: "overline") { style { color: "#4f6656" } }
+        for $item in $design key $item.label {
+          Link(label: $item.label, href: $item.href) {
+            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
+          }
+        }
+      }
+    }
+    fine: Text(content: "v0.7 · the playground runs grapheme-wasm in your browser; no server.", role: "caption") {
+      style { color: "#6d8274", padding: { x: 32 } }
+    }
+  }
+}
+
+view LandingView on Site {
+  page: Scroll {
+    style { width: fill }
+    shell: Column {
+      style { width: fill, align: center, fill: "#f5f2ea" }
+      nav: SiteNav
+      main: Column {
+        style { width: fill, max: { width: 1216 }, align: stretch, padding: { x: 32 } }
+        hero: Hero
+        release: ReleaseRun
+        refusal: Refusal
+        next: NextStep
+        counter: CounterDemo
+      }
+      foot: SiteFoot
+    }
+  }
+}
+
+glyph LandingApp on Site {
+  expose Increment
+  LandingView
+}
