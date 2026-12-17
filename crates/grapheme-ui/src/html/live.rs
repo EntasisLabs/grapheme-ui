@@ -92,11 +92,12 @@ impl HtmlSession {
     ///
     /// `dom` is not markup this renderer can parse.
     pub fn reconcile(&self, dom: &HtmlDom) -> Result<Vec<DomPatch>, HtmlError> {
-        let mut patches = diff_fragments(dom.inner(), "", self.body(), "")?;
-        // `diff_fragments` with empty rules skips the stylesheet. Compare the
-        // page's `<style>` text with the stylesheet this session would write.
+        // A Windows checkout rewrites the page to CRLF. The renderer writes
+        // LF. Newlines are not part of the stylesheet, so they are not a patch.
+        let body = normalize_newlines(dom.inner());
+        let mut patches = diff_fragments(&body, "", self.body(), "")?;
         let expected = super::document::stylesheet(&self.rules);
-        if dom.style_text().trim() != expected.trim() {
+        if normalize_newlines(dom.style_text()).trim() != expected.trim() {
             patches.push(DomPatch::SetRules { css: expected });
         }
         Ok(patches)
@@ -179,4 +180,8 @@ impl HtmlSession {
 
 fn is_stale(err: &grapheme_sdk::GraphemeSdkError) -> bool {
     err.to_string().contains("stale_action")
+}
+
+fn normalize_newlines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }

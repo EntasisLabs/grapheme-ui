@@ -165,3 +165,27 @@ fn switch_change_sets_the_checkbox() {
         Some("55")
     );
 }
+
+#[test]
+fn a_crlf_page_does_not_rewrite_the_stylesheet() {
+    let source = include_str!("../../../examples/counter/counter.gr");
+    let html = render_str(
+        source,
+        Some(Path::new("examples/counter/counter.gr")),
+        Some("CounterApp"),
+        &PageMeta {
+            title: Some("Counter".into()),
+            ..PageMeta::default()
+        },
+    )
+    .expect("render")
+    .html
+    .replace('\n', "\r\n");
+    let dom = HtmlDom::parse(&html).expect("parse");
+    let session = HtmlSession::open(source, None, Some("CounterApp")).expect("session");
+    let patches = session.reconcile(&dom).expect("reconcile");
+    assert!(
+        patches.is_empty(),
+        "CRLF line endings are not a stylesheet change: {patches:?}"
+    );
+}

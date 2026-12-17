@@ -54,7 +54,7 @@ mod tests {
         let marker = "<script type=\"text/grapheme\" id=\"gr-program\">";
         let rest = html.split_once(marker).expect("gr-program").1;
         let embedded = rest.split_once("</script>").expect("close").0;
-        assert_eq!(embedded.trim(), source.trim());
+        assert_eq!(lf(embedded).trim(), lf(source).trim());
         assert!(html.contains("data-gr-hydrate=\"pending\""));
         assert!(html.contains("data-gr-target-click=\"Increment\""));
         let dom = HtmlDom::parse(html).expect("parse");
@@ -64,5 +64,9 @@ mod tests {
             patches.is_empty(),
             "index.html drifted from the renderer: {patches:?}"
         );
+    }
+
+    fn lf(text: &str) -> String {
+        text.replace("\r\n", "\n").replace('\r', "\n")
     }
 }
