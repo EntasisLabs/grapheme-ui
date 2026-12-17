@@ -1,0 +1,626 @@
+//! Full HTML document: page meta, theme variables, and the structural sheet.
+
+use rndr_core::Color;
+use rndr_ui::{Appearance, Token, Typography, UiTheme};
+
+use super::PageMeta;
+use super::format::{escape_attr, escape_text, format_num};
+
+struct ThemeVar {
+    name: &'static str,
+    token: Token,
+}
+
+const THEME_VARS: &[ThemeVar] = &[
+    ThemeVar {
+        name: "bg",
+        token: Token::Canvas,
+    },
+    ThemeVar {
+        name: "text",
+        token: Token::Text,
+    },
+    ThemeVar {
+        name: "text-secondary",
+        token: Token::Secondary,
+    },
+    ThemeVar {
+        name: "accent",
+        token: Token::Accent,
+    },
+    ThemeVar {
+        name: "separator",
+        token: Token::SubtleStroke,
+    },
+    ThemeVar {
+        name: "selection",
+        token: Token::Selected,
+    },
+    ThemeVar {
+        name: "control-off",
+        token: Token::Content,
+    },
+    ThemeVar {
+        name: "hover",
+        token: Token::ControlHover,
+    },
+    ThemeVar {
+        name: "pressed",
+        token: Token::ControlPressed,
+    },
+    ThemeVar {
+        name: "disabled",
+        token: Token::Disabled,
+    },
+    ThemeVar {
+        name: "on-accent",
+        token: Token::OnAccent,
+    },
+    ThemeVar {
+        name: "canvas",
+        token: Token::Canvas,
+    },
+    ThemeVar {
+        name: "navigation",
+        token: Token::Navigation,
+    },
+    ThemeVar {
+        name: "content",
+        token: Token::Content,
+    },
+    ThemeVar {
+        name: "raised",
+        token: Token::Raised,
+    },
+    ThemeVar {
+        name: "overlay",
+        token: Token::Overlay,
+    },
+    ThemeVar {
+        name: "glass",
+        token: Token::Glass,
+    },
+    ThemeVar {
+        name: "material",
+        token: Token::Material,
+    },
+    ThemeVar {
+        name: "panel",
+        token: Token::Panel,
+    },
+    ThemeVar {
+        name: "code-fill",
+        token: Token::CodeFill,
+    },
+    ThemeVar {
+        name: "strong-stroke",
+        token: Token::StrongStroke,
+    },
+    ThemeVar {
+        name: "focus",
+        token: Token::Focus,
+    },
+    ThemeVar {
+        name: "link",
+        token: Token::Link,
+    },
+    ThemeVar {
+        name: "accent-hover",
+        token: Token::Hover,
+    },
+    ThemeVar {
+        name: "accent-pressed",
+        token: Token::Pressed,
+    },
+    ThemeVar {
+        name: "info-text",
+        token: Token::InfoText,
+    },
+    ThemeVar {
+        name: "info-fill",
+        token: Token::InfoFill,
+    },
+    ThemeVar {
+        name: "info-stroke",
+        token: Token::InfoStroke,
+    },
+    ThemeVar {
+        name: "success-text",
+        token: Token::SuccessText,
+    },
+    ThemeVar {
+        name: "success-fill",
+        token: Token::SuccessFill,
+    },
+    ThemeVar {
+        name: "success-stroke",
+        token: Token::SuccessStroke,
+    },
+    ThemeVar {
+        name: "warning-text",
+        token: Token::WarningText,
+    },
+    ThemeVar {
+        name: "warning-fill",
+        token: Token::WarningFill,
+    },
+    ThemeVar {
+        name: "warning-stroke",
+        token: Token::WarningStroke,
+    },
+    ThemeVar {
+        name: "danger-text",
+        token: Token::DangerText,
+    },
+    ThemeVar {
+        name: "danger-fill",
+        token: Token::DangerFill,
+    },
+    ThemeVar {
+        name: "danger-stroke",
+        token: Token::DangerStroke,
+    },
+];
+
+const STRUCTURAL: &str = r#"
+html { color-scheme: light dark; }
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--gr-bg);
+  color: var(--gr-text);
+  font-family: var(--gr-font-ui);
+  font-size: 14px;
+  line-height: 20px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gr-root {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+.gr-node, .gr-node * { box-sizing: border-box; }
+.gr-node:focus-visible {
+  outline: 2px solid var(--gr-focus);
+  outline-offset: 2px;
+}
+.gr-column, .gr-card, .gr-surface, .gr-callout, .gr-glow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.gr-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+}
+.gr-stack { position: relative; display: grid; }
+.gr-stack-base { grid-area: 1 / 1; }
+.gr-stack-layer { position: absolute; inset: 0; }
+.gr-column > .gr-spacer { flex: 1 1 auto; align-self: stretch; min-height: 0; width: 0; }
+.gr-row > .gr-spacer { flex: 1 1 auto; align-self: stretch; min-width: 0; height: 0; }
+.gr-scroll { overflow: auto; min-height: 0; max-width: 100%; }
+a.gr-link { color: var(--gr-link); text-decoration: underline; }
+img.gr-image { max-width: 100%; height: auto; }
+.gr-text-code {
+  background: var(--gr-code-fill);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.gr-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--gr-strong-stroke);
+  background: var(--gr-content);
+  color: var(--gr-text);
+  cursor: pointer;
+}
+.gr-button:disabled {
+  cursor: default;
+  color: var(--gr-disabled);
+}
+.gr-button-primary {
+  background: var(--gr-accent);
+  color: var(--gr-on-accent);
+  border-color: transparent;
+}
+.gr-button-primary:hover { background: var(--gr-accent-hover); }
+.gr-button-primary:active { background: var(--gr-accent-pressed); }
+.gr-button-quiet { background: transparent; border-color: transparent; }
+.gr-button-destructive {
+  background: var(--gr-danger-fill);
+  color: var(--gr-danger-text);
+  border-color: var(--gr-danger-stroke);
+}
+.gr-textfield, .gr-slider, .gr-switch, .gr-checkbox, .gr-progressbar, .gr-progressring, .gr-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.gr-field-label { color: var(--gr-text); }
+.gr-textfield input, .gr-slider input {
+  font: inherit;
+  color: var(--gr-text);
+  background: var(--gr-content);
+}
+.gr-textfield input {
+  padding: 6px 8px;
+  border: 1px solid var(--gr-strong-stroke);
+  border-radius: 6px;
+  min-width: 12em;
+}
+.gr-card, .gr-surface-raised {
+  background: var(--gr-raised);
+}
+.gr-card {
+  padding: 16px;
+  border: 1px solid var(--gr-separator);
+  border-radius: 12px;
+}
+.gr-card-title, .gr-callout-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.gr-surface-canvas { background: var(--gr-canvas); }
+.gr-surface-navigation { background: var(--gr-navigation); }
+.gr-surface-content { background: var(--gr-content); }
+.gr-surface-overlay { background: var(--gr-overlay); }
+.gr-surface-glass { background: var(--gr-glass); }
+.gr-surface-material { background: var(--gr-material); }
+.gr-surface-panel { background: var(--gr-panel); }
+.gr-surface-transparent { background: transparent; }
+.gr-callout {
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--gr-info-stroke);
+}
+.gr-tone-neutral { background: var(--gr-content); color: var(--gr-text); }
+.gr-tone-accent { background: var(--gr-accent); color: var(--gr-on-accent); }
+.gr-tone-info { background: var(--gr-info-fill); color: var(--gr-info-text); border-color: var(--gr-info-stroke); }
+.gr-tone-success { background: var(--gr-success-fill); color: var(--gr-success-text); border-color: var(--gr-success-stroke); }
+.gr-tone-warning { background: var(--gr-warning-fill); color: var(--gr-warning-text); border-color: var(--gr-warning-stroke); }
+.gr-tone-danger { background: var(--gr-danger-fill); color: var(--gr-danger-text); border-color: var(--gr-danger-stroke); }
+.gr-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  background: var(--gr-content);
+  color: var(--gr-text);
+}
+hr.gr-divider {
+  border: 0;
+  border-top: 1px solid var(--gr-separator);
+  width: 100%;
+  margin: 8px 0;
+  height: 0;
+}
+div.gr-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  color: var(--gr-text-secondary);
+  font-size: 12px;
+}
+div.gr-divider::before, div.gr-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  border-top: 1px solid var(--gr-separator);
+}
+.gr-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--gr-selection);
+  color: var(--gr-text);
+  font-size: 12px;
+  font-weight: 600;
+  position: relative;
+}
+.gr-avatar-status {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  right: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 2px var(--gr-bg);
+}
+.gr-status-online { background: var(--gr-success-stroke); }
+.gr-status-away { background: var(--gr-warning-stroke); }
+.gr-status-busy { background: var(--gr-danger-stroke); }
+.gr-status-offline { background: var(--gr-disabled); }
+.gr-progress-native { width: 160px; height: 8px; }
+.gr-spinner-glyph {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid var(--gr-separator);
+  border-top-color: var(--gr-accent);
+  animation: gr-spin 0.8s linear infinite;
+}
+@keyframes gr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .gr-spinner-glyph { animation: none; }
+}
+"#;
+
+pub(crate) fn document(meta: &PageMeta, glyph: Option<&str>, body: &str, rules: &str) -> String {
+    let title = resolved_title(meta, glyph);
+    let lang = meta
+        .lang
+        .as_deref()
+        .filter(|lang| !lang.trim().is_empty())
+        .unwrap_or("en");
+    let mut html = String::new();
+    html.push_str("<!DOCTYPE html>\n");
+    html.push_str("<!-- grapheme-ui static html. data-gr-key is the hydration identity. -->\n");
+    html.push_str("<html lang=\"");
+    html.push_str(&escape_attr(lang));
+    html.push_str("\">\n  <head>\n");
+    html.push_str("    <meta charset=\"utf-8\">\n");
+    html.push_str("    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
+    html.push_str("    <meta name=\"color-scheme\" content=\"light dark\">\n");
+    html.push_str("    <title>");
+    html.push_str(&escape_text(&title));
+    html.push_str("</title>\n");
+    if let Some(description) = meta.description.as_deref().filter(|text| !text.is_empty()) {
+        meta_name(&mut html, "description", description);
+    }
+    if let Some(canonical) = meta.canonical.as_deref().filter(|text| !text.is_empty()) {
+        html.push_str("    <link rel=\"canonical\" href=\"");
+        html.push_str(&escape_attr(canonical));
+        html.push_str("\">\n");
+    }
+    let og_title = meta
+        .og_title
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .unwrap_or(title.as_str());
+    meta_property(&mut html, "og:title", og_title);
+    let og_description = meta
+        .og_description
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .or(meta.description.as_deref().filter(|text| !text.is_empty()));
+    if let Some(description) = og_description {
+        meta_property(&mut html, "og:description", description);
+    }
+    let og_url = meta
+        .og_url
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .or(meta.canonical.as_deref().filter(|text| !text.is_empty()));
+    if let Some(url) = og_url {
+        meta_property(&mut html, "og:url", url);
+    }
+    let og_type = meta
+        .og_type
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .unwrap_or("website");
+    meta_property(&mut html, "og:type", og_type);
+    if let Some(image) = meta.og_image.as_deref().filter(|text| !text.is_empty()) {
+        meta_property(&mut html, "og:image", image);
+    }
+    if let Some(site) = meta.site_name.as_deref().filter(|text| !text.is_empty()) {
+        meta_property(&mut html, "og:site_name", site);
+    }
+    html.push_str("    <style>\n");
+    html.push_str(&stylesheet(rules));
+    html.push_str("    </style>\n  </head>\n  <body>\n");
+    html.push_str("    <div id=\"gr-root\" class=\"gr-root\" data-gr-hydrate=\"pending\"");
+    if let Some(glyph) = glyph.filter(|glyph| !glyph.is_empty()) {
+        html.push_str(" data-gr-glyph=\"");
+        html.push_str(&escape_attr(glyph));
+        html.push('"');
+    }
+    html.push('>');
+    html.push_str(body);
+    html.push_str("\n    </div>\n  </body>\n</html>\n");
+    html
+}
+
+fn resolved_title(meta: &PageMeta, glyph: Option<&str>) -> String {
+    meta.title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| glyph.filter(|glyph| !glyph.is_empty()).map(str::to_string))
+        .unwrap_or_else(|| "Grapheme".to_string())
+}
+
+fn meta_name(html: &mut String, name: &str, content: &str) {
+    html.push_str("    <meta name=\"");
+    html.push_str(name);
+    html.push_str("\" content=\"");
+    html.push_str(&escape_attr(content));
+    html.push_str("\">\n");
+}
+
+fn meta_property(html: &mut String, property: &str, content: &str) {
+    html.push_str("    <meta property=\"");
+    html.push_str(property);
+    html.push_str("\" content=\"");
+    html.push_str(&escape_attr(content));
+    html.push_str("\">\n");
+}
+
+fn stylesheet(rules: &str) -> String {
+    let mut css = theme_css();
+    css.push_str(STRUCTURAL);
+    css.push('\n');
+    css.push_str(rules);
+    css
+}
+
+fn theme_css() -> String {
+    let light = UiTheme {
+        appearance: Appearance::Light,
+        ..UiTheme::default()
+    };
+    let dark = UiTheme {
+        appearance: Appearance::Dark,
+        ..UiTheme::default()
+    };
+    let fonts = UiTheme::default();
+    let mut css = String::from(":root {\n  color-scheme: light dark;\n");
+    for var in THEME_VARS {
+        css.push_str("  --gr-");
+        css.push_str(var.name);
+        css.push_str(": ");
+        css.push_str(&css_color(light.color(var.token)));
+        css.push_str(";\n");
+    }
+    css.push_str("  --gr-font-ui: ");
+    css.push_str(&font_stack(&fonts.ui_family, false));
+    css.push_str(";\n  --gr-font-reading: ");
+    css.push_str(&font_stack(&fonts.reading_family, false));
+    css.push_str(";\n  --gr-font-code: ");
+    css.push_str(&font_stack(&fonts.code_family, true));
+    css.push_str(";\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n");
+    for var in THEME_VARS {
+        css.push_str("    --gr-");
+        css.push_str(var.name);
+        css.push_str(": ");
+        css.push_str(&css_color(dark.color(var.token)));
+        css.push_str(";\n");
+    }
+    css.push_str("  }\n}\n");
+    css.push_str(&typography_css(&fonts));
+    css
+}
+
+fn font_stack(family: &str, code: bool) -> String {
+    if code || family.eq_ignore_ascii_case("monospace") {
+        return "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace".to_string();
+    }
+    let family = if family
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == ' ')
+        && !family.is_empty()
+    {
+        family
+    } else {
+        "Inter"
+    };
+    format!("{family}, system-ui, sans-serif")
+}
+
+fn typography_css(theme: &UiTheme) -> String {
+    let rows = [
+        (
+            Typography::Reading,
+            "gr-text-reading",
+            "var(--gr-text)",
+            true,
+        ),
+        (Typography::Title, "gr-text-title", "var(--gr-text)", true),
+        (
+            Typography::Heading,
+            "gr-text-heading",
+            "var(--gr-text)",
+            true,
+        ),
+        (Typography::Label, "gr-text-label", "var(--gr-text)", false),
+        (
+            Typography::Emphasis,
+            "gr-text-emphasis",
+            "var(--gr-text)",
+            false,
+        ),
+        (
+            Typography::Secondary,
+            "gr-text-secondary",
+            "var(--gr-text-secondary)",
+            false,
+        ),
+        (
+            Typography::Caption,
+            "gr-text-caption",
+            "var(--gr-text-secondary)",
+            false,
+        ),
+        (
+            Typography::Overline,
+            "gr-text-overline",
+            "var(--gr-text-secondary)",
+            false,
+        ),
+        (Typography::Code, "gr-text-code", "var(--gr-text)", false),
+    ];
+    let mut css = String::new();
+    for (role, class, color, reading) in rows {
+        let style = theme.typography(role);
+        let line = style
+            .line_height
+            .map(|ratio| style.size * ratio)
+            .unwrap_or(style.size);
+        let family = if role == Typography::Code {
+            "var(--gr-font-code)"
+        } else if reading {
+            "var(--gr-font-reading)"
+        } else {
+            "var(--gr-font-ui)"
+        };
+        css.push('.');
+        css.push_str(class);
+        css.push_str(" {\n  margin: 0;\n  font-family: ");
+        css.push_str(family);
+        css.push_str(";\n  font-size: ");
+        css.push_str(&px_f32(style.size));
+        css.push_str(";\n  line-height: ");
+        css.push_str(&px_f32(line));
+        css.push_str(";\n  font-weight: ");
+        css.push_str(&style.weight.to_string());
+        css.push_str(";\n  color: ");
+        css.push_str(color);
+        css.push_str(";\n");
+        if style.letter_spacing.abs() > 0.01 {
+            css.push_str("  letter-spacing: ");
+            css.push_str(&px_f32(style.letter_spacing));
+            css.push_str(";\n");
+        }
+        css.push_str("}\n");
+    }
+    css
+}
+
+fn px_f32(value: f32) -> String {
+    format!("{}px", format_num(f64::from(value)))
+}
+
+fn css_color(color: Color) -> String {
+    let red = channel(color.r);
+    let green = channel(color.g);
+    let blue = channel(color.b);
+    if (color.a - 1.0).abs() < 0.001 {
+        format!("#{red:02x}{green:02x}{blue:02x}")
+    } else {
+        let alpha = (f64::from(color.a) * 1000.0).round() / 1000.0;
+        format!("rgba({red}, {green}, {blue}, {alpha})")
+    }
+}
+
+fn channel(value: f32) -> u8 {
+    (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}

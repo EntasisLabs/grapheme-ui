@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<!-- grapheme-ui static html. data-gr-key is the hydration identity. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Counter</title>
+    <meta property="og:title" content="Counter">
+    <meta property="og:type" content="website">
+    <style>
+:root {
+  color-scheme: light dark;
+  --gr-bg: #f4f5f7;
+  --gr-text: #24272e;
+  --gr-text-secondary: #60616a;
+  --gr-accent: #345db3;
+  --gr-separator: #dfe1e6;
+  --gr-selection: #e7edfa;
+  --gr-control-off: #ffffff;
+  --gr-hover: #e8ebf0;
+  --gr-pressed: #dce0e8;
+  --gr-disabled: #9a9ca5;
+  --gr-on-accent: #ffffff;
+  --gr-canvas: #f4f5f7;
+  --gr-navigation: #ecedf0;
+  --gr-content: #ffffff;
+  --gr-raised: #ffffff;
+  --gr-overlay: #ffffff;
+  --gr-glass: rgba(244, 246, 248, 0.94);
+  --gr-material: rgba(255, 255, 255, 0.89);
+  --gr-panel: rgba(247, 248, 250, 0.92);
+  --gr-code-fill: #e8ebf0;
+  --gr-strong-stroke: #858993;
+  --gr-focus: #005fcc;
+  --gr-link: #345db3;
+  --gr-accent-hover: #294e9c;
+  --gr-accent-pressed: #203f82;
+  --gr-info-text: #004a87;
+  --gr-info-fill: #e9f3ff;
+  --gr-info-stroke: #0065a9;
+  --gr-success-text: #175c31;
+  --gr-success-fill: #eaf6ed;
+  --gr-success-stroke: #327044;
+  --gr-warning-text: #6b3b00;
+  --gr-warning-fill: #fff3d6;
+  --gr-warning-stroke: #a15c00;
+  --gr-danger-text: #91252d;
+  --gr-danger-fill: #ffedef;
+  --gr-danger-stroke: #b33540;
+  --gr-font-ui: Inter, system-ui, sans-serif;
+  --gr-font-reading: Inter, system-ui, sans-serif;
+  --gr-font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --gr-bg: #17191d;
+    --gr-text: #edeef2;
+    --gr-text-secondary: #b5b7c1;
+    --gr-accent: #9ebcff;
+    --gr-separator: #393d45;
+    --gr-selection: #303c55;
+    --gr-control-off: #202227;
+    --gr-hover: #30343d;
+    --gr-pressed: #3b414c;
+    --gr-disabled: #6b6f7a;
+    --gr-on-accent: #111216;
+    --gr-canvas: #17191d;
+    --gr-navigation: #1c1e23;
+    --gr-content: #202227;
+    --gr-raised: #272a30;
+    --gr-overlay: #2d3037;
+    --gr-glass: rgba(18, 20, 26, 0.94);
+    --gr-material: rgba(28, 31, 36, 0.89);
+    --gr-panel: rgba(20, 23, 28, 0.92);
+    --gr-code-fill: #30343d;
+    --gr-strong-stroke: #8c929e;
+    --gr-focus: #91caff;
+    --gr-link: #9ebcff;
+    --gr-accent-hover: #b4cbff;
+    --gr-accent-pressed: #c8d9ff;
+    --gr-info-text: #b8ddff;
+    --gr-info-fill: #142b40;
+    --gr-info-stroke: #78b9ec;
+    --gr-success-text: #b9ebc7;
+    --gr-success-fill: #172e21;
+    --gr-success-stroke: #7dcd96;
+    --gr-warning-text: #ffe0a3;
+    --gr-warning-fill: #332613;
+    --gr-warning-stroke: #d8a44d;
+    --gr-danger-text: #ffc3c8;
+    --gr-danger-fill: #391c23;
+    --gr-danger-stroke: #f3949e;
+  }
+}
+.gr-text-reading {
+  margin: 0;
+  font-family: var(--gr-font-reading);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+  color: var(--gr-text);
+}
+.gr-text-title {
+  margin: 0;
+  font-family: var(--gr-font-reading);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--gr-text);
+}
+.gr-text-heading {
+  margin: 0;
+  font-family: var(--gr-font-reading);
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+  color: var(--gr-text);
+}
+.gr-text-label {
+  margin: 0;
+  font-family: var(--gr-font-ui);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--gr-text);
+}
+.gr-text-emphasis {
+  margin: 0;
+  font-family: var(--gr-font-ui);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--gr-text);
+}
+.gr-text-secondary {
+  margin: 0;
+  font-family: var(--gr-font-ui);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--gr-text-secondary);
+}
+.gr-text-caption {
+  margin: 0;
+  font-family: var(--gr-font-ui);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 400;
+  color: var(--gr-text-secondary);
+}
+.gr-text-overline {
+  margin: 0;
+  font-family: var(--gr-font-ui);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--gr-text-secondary);
+  letter-spacing: 0.6px;
+}
+.gr-text-code {
+  margin: 0;
+  font-family: var(--gr-font-code);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--gr-text);
+}
+
+html { color-scheme: light dark; }
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--gr-bg);
+  color: var(--gr-text);
+  font-family: var(--gr-font-ui);
+  font-size: 14px;
+  line-height: 20px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.gr-root {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+.gr-node, .gr-node * { box-sizing: border-box; }
+.gr-node:focus-visible {
+  outline: 2px solid var(--gr-focus);
+  outline-offset: 2px;
+}
+.gr-column, .gr-card, .gr-surface, .gr-callout, .gr-glow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.gr-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+}
+.gr-stack { position: relative; display: grid; }
+.gr-stack-base { grid-area: 1 / 1; }
+.gr-stack-layer { position: absolute; inset: 0; }
+.gr-column > .gr-spacer { flex: 1 1 auto; align-self: stretch; min-height: 0; width: 0; }
+.gr-row > .gr-spacer { flex: 1 1 auto; align-self: stretch; min-width: 0; height: 0; }
+.gr-scroll { overflow: auto; min-height: 0; max-width: 100%; }
+a.gr-link { color: var(--gr-link); text-decoration: underline; }
+img.gr-image { max-width: 100%; height: auto; }
+.gr-text-code {
+  background: var(--gr-code-fill);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.gr-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--gr-strong-stroke);
+  background: var(--gr-content);
+  color: var(--gr-text);
+  cursor: pointer;
+}
+.gr-button:disabled {
+  cursor: default;
+  color: var(--gr-disabled);
+}
+.gr-button-primary {
+  background: var(--gr-accent);
+  color: var(--gr-on-accent);
+  border-color: transparent;
+}
+.gr-button-primary:hover { background: var(--gr-accent-hover); }
+.gr-button-primary:active { background: var(--gr-accent-pressed); }
+.gr-button-quiet { background: transparent; border-color: transparent; }
+.gr-button-destructive {
+  background: var(--gr-danger-fill);
+  color: var(--gr-danger-text);
+  border-color: var(--gr-danger-stroke);
+}
+.gr-textfield, .gr-slider, .gr-switch, .gr-checkbox, .gr-progressbar, .gr-progressring, .gr-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.gr-field-label { color: var(--gr-text); }
+.gr-textfield input, .gr-slider input {
+  font: inherit;
+  color: var(--gr-text);
+  background: var(--gr-content);
+}
+.gr-textfield input {
+  padding: 6px 8px;
+  border: 1px solid var(--gr-strong-stroke);
+  border-radius: 6px;
+  min-width: 12em;
+}
+.gr-card, .gr-surface-raised {
+  background: var(--gr-raised);
+}
+.gr-card {
+  padding: 16px;
+  border: 1px solid var(--gr-separator);
+  border-radius: 12px;
+}
+.gr-card-title, .gr-callout-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.gr-surface-canvas { background: var(--gr-canvas); }
+.gr-surface-navigation { background: var(--gr-navigation); }
+.gr-surface-content { background: var(--gr-content); }
+.gr-surface-overlay { background: var(--gr-overlay); }
+.gr-surface-glass { background: var(--gr-glass); }
+.gr-surface-material { background: var(--gr-material); }
+.gr-surface-panel { background: var(--gr-panel); }
+.gr-surface-transparent { background: transparent; }
+.gr-callout {
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--gr-info-stroke);
+}
+.gr-tone-neutral { background: var(--gr-content); color: var(--gr-text); }
+.gr-tone-accent { background: var(--gr-accent); color: var(--gr-on-accent); }
+.gr-tone-info { background: var(--gr-info-fill); color: var(--gr-info-text); border-color: var(--gr-info-stroke); }
+.gr-tone-success { background: var(--gr-success-fill); color: var(--gr-success-text); border-color: var(--gr-success-stroke); }
+.gr-tone-warning { background: var(--gr-warning-fill); color: var(--gr-warning-text); border-color: var(--gr-warning-stroke); }
+.gr-tone-danger { background: var(--gr-danger-fill); color: var(--gr-danger-text); border-color: var(--gr-danger-stroke); }
+.gr-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  background: var(--gr-content);
+  color: var(--gr-text);
+}
+hr.gr-divider {
+  border: 0;
+  border-top: 1px solid var(--gr-separator);
+  width: 100%;
+  margin: 8px 0;
+  height: 0;
+}
+div.gr-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  color: var(--gr-text-secondary);
+  font-size: 12px;
+}
+div.gr-divider::before, div.gr-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  border-top: 1px solid var(--gr-separator);
+}
+.gr-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--gr-selection);
+  color: var(--gr-text);
+  font-size: 12px;
+  font-weight: 600;
+  position: relative;
+}
+.gr-avatar-status {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  right: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 2px var(--gr-bg);
+}
+.gr-status-online { background: var(--gr-success-stroke); }
+.gr-status-away { background: var(--gr-warning-stroke); }
+.gr-status-busy { background: var(--gr-danger-stroke); }
+.gr-status-offline { background: var(--gr-disabled); }
+.gr-progress-native { width: 160px; height: 8px; }
+.gr-spinner-glyph {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid var(--gr-separator);
+  border-top-color: var(--gr-accent);
+  animation: gr-spin 0.8s linear infinite;
+}
+@keyframes gr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .gr-spinner-glyph { animation: none; }
+}
+
+[data-gr-key="CounterView/actions"] {
+  gap: 4px;
+}
+[data-gr-key="CounterView"] {
+  gap: 8px;
+}
+    </style>
+  </head>
+  <body>
+    <div id="gr-root" class="gr-root" data-gr-hydrate="pending" data-gr-glyph="CounterApp">
+      <div id="gr-CounterView" class="gr-node gr-column" data-gr-key="CounterView" data-gr-element="Column" data-gr-role="group" role="group">
+        <p id="gr-CounterView-value" class="gr-node gr-text gr-text-reading" data-gr-key="CounterView/value" data-gr-element="Text" data-gr-role="text" data-gr-text-role="reading">Count: 0 (doubled: 0)</p>
+        <div id="gr-CounterView-actions" class="gr-node gr-row" data-gr-key="CounterView/actions" data-gr-element="Row" data-gr-role="group" role="group">
+          <button id="gr-CounterView-actions-increment" class="gr-node gr-button gr-button-secondary" data-gr-key="CounterView/actions/increment" data-gr-element="Button" data-gr-role="button" data-gr-events="click" data-gr-on-click="CounterView/actions/increment#click@1" data-gr-target-click="Increment" data-gr-variant="secondary" type="button">Increment</button>
+          <button id="gr-CounterView-actions-add_five" class="gr-node gr-button gr-button-secondary" data-gr-key="CounterView/actions/add_five" data-gr-element="Button" data-gr-role="button" data-gr-events="click" data-gr-on-click="CounterView/actions/add_five#click@1" data-gr-target-click="Add" data-gr-variant="secondary" type="button">Add 5</button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
