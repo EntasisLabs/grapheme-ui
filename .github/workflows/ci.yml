@@ -98,3 +98,30 @@ jobs:
           # rasterize the focus-ring edge differently from AVX2 ones.
           LP_NATIVE_VECTOR_WIDTH: "256"
         run: cargo test --locked -p grapheme-ui --features capture --test goldens -- --test-threads=1
+
+  # Headless grapheme-ui for the browser, plus the WebGPU canvas example.
+  # The node smoke mounts CounterApp and invokes Increment without a GPU.
+  # The `web` feature links rndr's canvas runner; that binary needs a browser.
+  wasm:
+    name: wasm32-unknown-unknown
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build grapheme-ui
+        run: cargo build --locked --target wasm32-unknown-unknown -p grapheme-ui
+      - name: Headless wasm smoke
+        run: |
+          cargo build --locked --target wasm32-unknown-unknown -p counter-web --lib
+          version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)"
+          curl -sL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" | tar -xz
+          sudo mv "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen" /usr/local/bin/
+          wasm-bindgen --version
+          wasm-bindgen --target nodejs --out-dir target/counter-web-node \
+            target/wasm32-unknown-unknown/debug/counter_web.wasm
+          node examples/web/smoke.mjs
+      - name: Build browser example
+        run: cargo build --locked --target wasm32-unknown-unknown -p counter-web --lib --features web

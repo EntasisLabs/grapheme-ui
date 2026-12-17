@@ -9,7 +9,7 @@
 //! cargo test -p grapheme-ui --test project_perf --release -- --ignored --nocapture
 //! ```
 
-use std::time::Instant;
+use web_time::Instant;
 
 use grapheme_ui::{GraphemeSurface, install};
 use rndr_core::{App, Layout};
