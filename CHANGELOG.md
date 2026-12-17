@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Reading elements for a document surface.** `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are catalog entries in `grapheme-ui/v2` (`examples/content-page.gr`). `Scroll` is a scroll port. `Link` takes `label` and `href` and opens `http`, `https`, and `mailto` through rndr's `request_open_url`. `Markdown` takes `content` and wraps rndr's markdown view, including its link clicks. `CodeBlock` takes `code`, optional `title`, and optional `language`, and colors tokens with rndr's code palette. `Image` takes `src` and `alt`; a local `src` is decoded when `desktop` or `capture` is linked. The guest group `content` names all five, and `Scroll` is also in `layout`. No new language syntax and no new `style { }` properties. rndr 0.9.0 already had the widgets; `rndr_view` does not catalog them, so the adapters live in this crate.
+
 ## [0.4.0] - 2026-12-11
 
 Depends on grapheme 0.12.0 (`grapheme-artifact` 0.6.0) and rndr 0.9.0 from crates.io. grapheme is no longer a git dependency.
