@@ -173,7 +173,7 @@ cargo run -p grapheme-ui-cli --features desktop -- run examples/glass-panel.gr
 
 ## Static HTML
 
-The `html` feature (on by default) walks an evaluated view tree and writes one HTML document. Text is real text, buttons and fields are real controls, and `style { }` becomes flexbox plus CSS variables. Light and dark follow `prefers-color-scheme`. `hover`, `pressed`, `focused`, and `disabled` become `:hover`, `:active`, `:focus-visible`, and `:disabled`. The page does not run clicks. A later wasm runtime can attach to `data-gr-key`.
+The `html` feature (on by default) walks an evaluated view tree and writes one HTML document. Text is real text, buttons and fields are real controls, and `style { }` becomes flexbox plus CSS variables. Light and dark follow `prefers-color-scheme`. `hover`, `pressed`, `focused`, and `disabled` become `:hover`, `:active`, `:focus-visible`, and `:disabled`. The static file does not run clicks. [`HtmlSession`](crates/grapheme-ui/src/html/live.rs) and `examples/hydrate` attach a wasm session to `data-gr-key` and patch the DOM in place.
 
 ```sh
 cargo run -p grapheme-ui-cli -- html examples/counter/counter.gr --out counter.html --title Counter
@@ -199,6 +199,30 @@ page.write(Path::new("counter.html"))?;
 cargo test -p grapheme-ui --test html
 UPDATE_HTML=1 cargo test -p grapheme-ui --test html
 ```
+
+## Hydration
+
+`examples/hydrate` is the counter page from `grapheme-ui html`, then a wasm session that makes it live. The wasm build does not link rndr's canvas and does not call WebGPU. Serve the directory over HTTP and open it. The label reads `Count: 0 (doubled: 0)`. Click Increment and the same text node becomes `Count: 1 (doubled: 2)`.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+scripts/hydrate-build.sh
+python3 -m http.server -d examples/hydrate 8000
+```
+
+`hydrate(source)` finds `#gr-root` (or `[data-gr-hydrate]`). An empty source reads `<script type="text/grapheme" id="gr-program">`. The root's `data-gr-glyph` selects the glyph. Listeners sit on the root, one per name in `data-gr-events`. A click or change walks from the event target up to the node that lists that event, reads `data-gr-on-{event}` (the action id) and `data-gr-target-{event}` (the mutation or task), and invokes the session. A stale action id is retried once with the current binding for that key and event. `data-gr-payload-{event}` names one parameter. A checkbox or switch sends a bool, a range sends a number, and any other control sends the string in the control's live `.value`. The root's `data-gr-hydrate` flips from `pending` to `done`.
+
+Patches edit the existing DOM. Text and attributes change on the keyed node. `value`, `checked`, and `disabled` on a `data-gr-control` also set the DOM property, so a field the user is editing follows the store. A view node that appears is inserted. One that disappears is removed. A keyed node that changes order is moved. A tag change replaces that node. An unkeyed control whose shape changes (a progress ring gaining a circle) replaces the inside of its keyed widget. When authored CSS changes, the page's `<style>` element is replaced with the full stylesheet. The page is not redrawn from scratch and nothing is painted to a canvas.
+
+A task runs to completion on the calling thread before those patches are applied, same as the wasm canvas session. Intermediate `apply` frames are not shown. A second `hydrate` on a page that is already `done` is refused. Duplicate `data-gr-key` values patch the first node. `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` still render as an unmapped `div` until an emitter is registered; their children still patch. Hover, pressed, and focused stay CSS.
+
+```sh
+cargo test -p grapheme-ui --test hydrate
+cargo test -p hydrate-web
+```
+
+The wasm CI job builds `hydrate-web`, runs `hydrated_counter_label` (the patch pipeline with no document), and clicks Increment in jsdom.
 
 ## Status
 

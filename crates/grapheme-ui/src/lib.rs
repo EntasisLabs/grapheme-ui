@@ -19,7 +19,8 @@
 //! Headless tests do not enable it. The `capture` feature turns on
 //! offscreen PNG snapshots in [`testing`] (`rndr_render::capture`).
 //! The `html` feature (on by default) renders a view tree to static HTML
-//! and CSS. It does not open a window and it does not hydrate.
+//! and CSS, and can hydrate that document from a live session. It does not
+//! open a window and it does not use WebGPU.
 //!
 //! [`testing::Harness`] mounts a `.gr` file without a window and drives it
 //! the way a click or keypress would. [`testing::Harness::settle`] is where

@@ -1,0 +1,182 @@
+//! A live session behind a static HTML page.
+//!
+//! [`HtmlSession`] mounts the same `.gr` program the static renderer
+//! compiled, invokes the action id on `data-gr-on-{event}`, and returns
+//! [`DomPatch`] values. The caller applies those patches to the document.
+//! Nothing here opens a window or asks for WebGPU.
+
+use std::path::Path;
+
+use grapheme_runtime::{AppSnapshot, ViewAction};
+use grapheme_sdk::GraphemeStoreSession;
+
+use super::dom::{DomEvent, DomPatch, HtmlDom, diff_fragments};
+use super::emit;
+use super::session::open_session;
+use super::{HtmlCatalog, HtmlError, RenderOptions};
+
+/// Headless session that keeps a mounted UI glyph and the HTML it last rendered.
+///
+/// The static page is the first paint. [`Self::reconcile`] is empty when that
+/// page still matches the mount. [`Self::dispatch`] runs one event and returns
+/// the edits that bring the document in line with the new tree.
+pub struct HtmlSession {
+    session: GraphemeStoreSession,
+    snapshot: AppSnapshot,
+    catalog: HtmlCatalog,
+    body: String,
+    rules: String,
+}
+
+impl HtmlSession {
+    /// Compile `source`, mount `glyph`, and render the first fragment.
+    ///
+    /// `glyph` `None` mounts the program's only UI glyph. `path` is recorded
+    /// on diagnostics and is not read.
+    ///
+    /// # Errors
+    ///
+    /// A compile error, an ambiguous glyph, or a rejected `style` block.
+    pub fn open(source: &str, path: Option<&Path>, glyph: Option<&str>) -> Result<Self, HtmlError> {
+        Self::open_with(source, path, glyph, &RenderOptions::default())
+    }
+
+    /// [`Self::open`] with a caller-supplied element table.
+    ///
+    /// # Errors
+    ///
+    /// A compile error, an ambiguous glyph, or a rejected `style` block.
+    pub fn open_with(
+        source: &str,
+        path: Option<&Path>,
+        glyph: Option<&str>,
+        options: &RenderOptions,
+    ) -> Result<Self, HtmlError> {
+        let mounted = open_session(source, path, glyph).map_err(HtmlError::Load)?;
+        let (body, rules, _) = emit::render(&mounted.snapshot.tree, options.catalog.clone())?;
+        Ok(Self {
+            session: mounted.session,
+            snapshot: mounted.snapshot,
+            catalog: options.catalog.clone(),
+            body,
+            rules,
+        })
+    }
+
+    /// Glyph the session mounted.
+    pub fn glyph(&self) -> &str {
+        &self.snapshot.glyph
+    }
+
+    /// Body markup inside `#gr-root` for the current tree.
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+
+    /// Authored CSS for the current tree.
+    pub fn rules(&self) -> &str {
+        &self.rules
+    }
+
+    /// Action ids from the current snapshot.
+    pub fn actions(&self) -> &[ViewAction] {
+        &self.snapshot.actions
+    }
+
+    /// Patches that make `dom` match this session.
+    ///
+    /// A page rendered from the same program and catalog produces an empty
+    /// list. The page root's `data-gr-hydrate` attribute is left alone.
+    ///
+    /// # Errors
+    ///
+    /// `dom` is not markup this renderer can parse.
+    pub fn reconcile(&self, dom: &HtmlDom) -> Result<Vec<DomPatch>, HtmlError> {
+        let mut patches = diff_fragments(dom.inner(), "", self.body(), "")?;
+        // `diff_fragments` with empty rules skips the stylesheet. Compare the
+        // page's `<style>` text with the stylesheet this session would write.
+        let expected = super::document::stylesheet(&self.rules);
+        if dom.style_text().trim() != expected.trim() {
+            patches.push(DomPatch::SetRules { css: expected });
+        }
+        Ok(patches)
+    }
+
+    /// Invoke `event` and return the patches from the previous tree to the new one.
+    ///
+    /// The action id is `data-gr-on-{event}`. A stale id is retried once with
+    /// the current binding for that key and event. A task runs to completion
+    /// on this thread before the patches are built, so intermediate `apply`
+    /// frames are not returned.
+    ///
+    /// # Errors
+    ///
+    /// The action is unknown, the payload is rejected, or the new tree cannot
+    /// be rendered.
+    pub fn dispatch(&mut self, event: &DomEvent) -> Result<Vec<DomPatch>, HtmlError> {
+        self.invoke(event)?;
+        self.snapshot = self
+            .session
+            .app_snapshot()
+            .map_err(|err| HtmlError::Session(err.to_string()))?;
+        let (body, rules, _) = emit::render(&self.snapshot.tree, self.catalog.clone())?;
+        let patches = diff_fragments(&self.body, &self.rules, &body, &rules)?;
+        self.body = body;
+        self.rules = rules;
+        Ok(patches)
+    }
+
+    fn invoke(&mut self, event: &DomEvent) -> Result<(), HtmlError> {
+        let id = self.resolve(event)?;
+        match self.session.invoke_action(&id, event.payload.clone()) {
+            Ok(_) => Ok(()),
+            Err(err) if is_stale(&err) => {
+                let fresh = self.binding_id(&event.key, &event.name).ok_or_else(|| {
+                    HtmlError::Session(format!(
+                        "stale action '{id}' and no current {} binding for '{}'",
+                        event.name, event.key
+                    ))
+                })?;
+                self.session
+                    .invoke_action(&fresh, event.payload.clone())
+                    .map_err(|err| HtmlError::Session(err.to_string()))?;
+                Ok(())
+            }
+            Err(err) => Err(HtmlError::Session(err.to_string())),
+        }
+    }
+
+    fn resolve(&self, event: &DomEvent) -> Result<String, HtmlError> {
+        if !event.action_id.is_empty() {
+            return Ok(event.action_id.clone());
+        }
+        if let Some(id) = self.binding_id(&event.key, &event.name) {
+            return Ok(id);
+        }
+        let matches: Vec<&ViewAction> = self
+            .snapshot
+            .actions
+            .iter()
+            .filter(|action| action.event == event.name && action.target == event.target)
+            .collect();
+        if matches.len() == 1 {
+            return Ok(matches[0].id.clone());
+        }
+        Err(HtmlError::Session(format!(
+            "no {} action for key '{}' target '{}'",
+            event.name, event.key, event.target
+        )))
+    }
+
+    fn binding_id(&self, key: &str, event: &str) -> Option<String> {
+        self.snapshot
+            .actions
+            .iter()
+            .find(|action| action.key == key && action.event == event)
+            .map(|action| action.id.clone())
+    }
+}
+
+fn is_stale(err: &grapheme_sdk::GraphemeSdkError) -> bool {
+    err.to_string().contains("stale_action")
+}
