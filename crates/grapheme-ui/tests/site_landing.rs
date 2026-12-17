@@ -39,6 +39,30 @@ fn landing_page_renders_with_meta_and_an_exposed_counter() {
     );
     assert!(html.contains("data-gr-element=\"Link\""), "nav uses Link");
     assert!(
+        html.contains("aria-label=\"grapheme home\""),
+        "the brand link names the hit target"
+    );
+    let brand = html.find("aria-label=\"grapheme home\"").unwrap();
+    let open = html[..brand].rfind("<a ").unwrap();
+    let close = html[brand..].find("</a>").unwrap() + brand;
+    let anchor = &html[open..close];
+    assert!(
+        anchor.contains("|&gt;"),
+        "the mark is inside the brand anchor"
+    );
+    assert!(
+        anchor.contains(">grapheme<"),
+        "the wordmark is inside the brand anchor"
+    );
+    assert!(
+        html.contains("data-gr-element=\"Grid\""),
+        "the footer is a Grid"
+    );
+    assert!(
+        html.contains("grid-template-columns: 1.4fr 1fr 1fr 1fr"),
+        "footer tracks are fr weights"
+    );
+    assert!(
         html.contains("data-gr-element=\"CodeBlock\""),
         "the live sample uses CodeBlock"
     );

@@ -52,22 +52,24 @@ view SiteNav on Site {
         padding: { x: 32 }
         max: { width: 1216 }
       }
-      brand: Row {
-        style { gap: 9, align: center }
-        mark: Stack {
-          style { width: 24, height: 24 }
-          plate: Column {
-            style { width: fill, height: fill, fill: "#1f3528" }
-          }
-          glyph: Column {
-            style { width: fill, height: fill, align: center, justify: center }
-            sigil: Text(content: "|>", role: "code") {
-              style { size: 11, weight: semibold, color: "#f5f2ea", fill: transparent }
+      brand: Link(href: "https://grapheme-lang.org/", label: "grapheme home") {
+        row: Row {
+          style { gap: 9, align: center }
+          mark: Stack {
+            style { width: 24, height: 24 }
+            plate: Column {
+              style { width: fill, height: fill, fill: "#1f3528" }
+            }
+            glyph: Column {
+              style { width: fill, height: fill, align: center, justify: center }
+              sigil: Text(content: "|>", role: "code") {
+                style { size: 11, weight: semibold, color: "#f5f2ea", fill: transparent }
+              }
             }
           }
-        }
-        home: Link(label: "grapheme", href: "https://grapheme-lang.org/") {
-          style { size: 16, weight: semibold, color: "#1f3528" }
+          name: Text(content: "grapheme", role: "label") {
+            style { size: 16, weight: semibold, color: "#1f3528" }
+          }
         }
       }
       links: Row {
@@ -292,7 +294,7 @@ view SiteFoot on Site {
   foot: Column {
     style { width: fill, align: stretch, fill: "#f5f2ea", padding: { top: 8, bottom: 32 }, gap: 28 }
     rule: Divider
-    cols: Row {
+    cols: Grid(columns: [1.4, 1, 1, 1]) {
       style { width: fill, gap: 32, align: start, padding: { x: 32 } }
       brand: Column {
         style { width: fill, gap: 8, align: stretch }

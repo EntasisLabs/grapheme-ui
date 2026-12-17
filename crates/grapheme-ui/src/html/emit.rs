@@ -13,6 +13,7 @@ pub(crate) enum ParentAxis {
     Column,
     Row,
     Stack,
+    Grid,
 }
 
 impl ParentAxis {
@@ -20,6 +21,7 @@ impl ParentAxis {
         match element {
             "Row" => Self::Row,
             "Stack" => Self::Stack,
+            "Grid" => Self::Grid,
             _ => Self::Column,
         }
     }
@@ -123,6 +125,16 @@ impl<'a> ElementCx<'a> {
     /// Whether the element set `name`, including a null value.
     pub fn has_prop(&self, name: &str) -> bool {
         self.node().prop(self.tree, name).is_some()
+    }
+
+    /// Number of child elements. A style block is not a child.
+    pub fn child_count(&self) -> usize {
+        self.node().children().len()
+    }
+
+    /// `Grid` column weights. See [`crate::grid::column_weights`].
+    pub(crate) fn grid_columns(&self) -> Result<Vec<f64>, String> {
+        crate::grid::column_weights(self.tree, self.node())
     }
 
     /// Mutation or task bound to `event`.

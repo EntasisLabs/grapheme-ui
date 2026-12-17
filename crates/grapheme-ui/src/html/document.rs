@@ -197,6 +197,11 @@ body {
   flex-direction: row;
   align-items: flex-start;
 }
+.gr-grid {
+  display: grid;
+  align-items: start;
+  min-width: 0;
+}
 .gr-stack { position: relative; display: grid; }
 .gr-stack-base { grid-area: 1 / 1; }
 .gr-stack-layer { position: absolute; inset: 0; }
@@ -215,6 +220,11 @@ body {
 }
 .gr-root > .gr-scroll { max-height: 100vh; }
 a.gr-link { color: var(--gr-link); text-decoration: underline; }
+a.gr-link-rich {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+}
 img.gr-image { max-width: 100%; height: auto; display: block; }
 .gr-markdown {
   display: flex;

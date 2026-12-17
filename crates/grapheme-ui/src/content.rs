@@ -164,24 +164,16 @@ fn project_link(
     let label = text_prop(node, "label");
     let href = text_prop(node, "href");
     note_href(ctx, node, &href);
+    let rich = node.child_count() > 0;
     let entity = ctx.world.spawn((
         link_layout(),
-        Label::new(label.clone()).overflow(TextOverflow::Visible),
         Focusable,
         OpenUrl { href },
         AccessMark(AccessRole::Link),
-        Semantics {
-            name: Some(if label.is_empty() {
-                "Link".to_string()
-            } else {
-                label
-            }),
-            description: String::new(),
-            readonly: true,
-        },
+        link_semantics(&label),
     ));
     set_parent(ctx.world, entity, parent);
-    paint_link(ctx.world, entity);
+    sync_link_face(ctx.world, entity, &label, rich);
     Ok(Projected {
         root: entity,
         content: entity,
@@ -196,28 +188,48 @@ fn update_link(
     let label = text_prop(node, "label");
     let href = text_prop(node, "href");
     note_href(ctx, node, &href);
-    if let Some(text) = ctx.world.get_mut::<Label>(entity) {
-        text.text = label.clone();
-    }
     if let Some(link) = ctx.world.get_mut::<OpenUrl>(entity) {
         link.href = href;
     }
-    ctx.world.insert(
-        entity,
-        Semantics {
-            name: Some(if label.is_empty() {
-                "Link".to_string()
-            } else {
-                label
-            }),
-            description: String::new(),
-            readonly: true,
-        },
-    );
+    ctx.world.insert(entity, link_semantics(&label));
     ctx.world.insert(entity, AccessMark(AccessRole::Link));
     ctx.world.insert(entity, Focusable);
-    paint_link(ctx.world, entity);
+    sync_link_face(ctx.world, entity, &label, node.child_count() > 0);
     Ok(())
+}
+
+/// Accessible name. In the rich form this is the `aria-label`; the visible
+/// text is the children. The short form paints the same string.
+fn link_semantics(label: &str) -> Semantics {
+    Semantics {
+        name: Some(if label.is_empty() {
+            "Link".to_string()
+        } else {
+            label.to_string()
+        }),
+        description: String::new(),
+        readonly: true,
+    }
+}
+
+/// Short form keeps a label. Rich form drops it so the child subtree is the
+/// only painted content and the whole link is the hit target (`OpenUrl` sits
+/// on this entity; a press walks up from the child).
+fn sync_link_face(world: &mut World, entity: Entity, label: &str, rich: bool) {
+    if rich {
+        let _ = world.remove::<Label>(entity);
+        let _ = world.remove::<Spans>(entity);
+        return;
+    }
+    if let Some(text) = world.get_mut::<Label>(entity) {
+        text.text = label.to_string();
+    } else {
+        world.insert(
+            entity,
+            Label::new(label.to_string()).overflow(TextOverflow::Visible),
+        );
+    }
+    paint_link(world, entity);
 }
 
 /// Underline the link in its current ink. `apply_style` may replace the ink

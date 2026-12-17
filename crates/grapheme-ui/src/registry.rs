@@ -144,12 +144,71 @@ pub(crate) fn clone_adapter(adapter: &ElementAdapter) -> ElementAdapter {
 }
 
 /// Catalog entry from `catalog/v2.json`.
+///
+/// rndr_view 0.9 stores only scalar prop types. grapheme 0.12 also accepts
+/// `{ "list": <type> }`. Those props are `Text` on the adapter (it does not
+/// type-check) and [`element_json`] writes the type from the file, so the
+/// compiler still checks the list.
 pub(crate) fn layout_element(name: &str) -> CatalogElement {
-    ElementCatalog::parse(V2)
+    ElementCatalog::parse(adapter_catalog_json())
         .unwrap_or_else(|err| panic!("catalog/v2.json is valid: {err}"))
         .element(name)
         .unwrap_or_else(|| panic!("catalog/v2.json is missing {name}"))
         .clone()
+}
+
+/// `catalog/v2.json` with non-scalar prop types rewritten to `Text`.
+fn adapter_catalog_json() -> &'static str {
+    static JSON: OnceLock<String> = OnceLock::new();
+    JSON.get_or_init(sanitize_v2_for_adapter).as_str()
+}
+
+fn sanitize_v2_for_adapter() -> String {
+    let mut doc: JsonValue = serde_json::from_str(V2).expect("catalog/v2.json is JSON");
+    if let Some(elements) = doc.get_mut("elements").and_then(JsonValue::as_array_mut) {
+        for element in elements {
+            let Some(props) = element.get_mut("props").and_then(JsonValue::as_array_mut) else {
+                continue;
+            };
+            for prop in props {
+                if prop.get("type").is_some_and(|ty| !ty.is_string()) {
+                    prop["type"] = JsonValue::from("Text");
+                }
+            }
+        }
+    }
+    doc.to_string()
+}
+
+fn authored_prop_type(element: &str, prop: &str) -> Option<JsonValue> {
+    static TYPES: OnceLock<HashMap<(String, String), JsonValue>> = OnceLock::new();
+    TYPES
+        .get_or_init(|| {
+            let doc: JsonValue = serde_json::from_str(V2).expect("catalog/v2.json is JSON");
+            let mut types = HashMap::new();
+            let Some(elements) = doc.get("elements").and_then(JsonValue::as_array) else {
+                return types;
+            };
+            for element in elements {
+                let Some(name) = element.get("name").and_then(JsonValue::as_str) else {
+                    continue;
+                };
+                let Some(props) = element.get("props").and_then(JsonValue::as_array) else {
+                    continue;
+                };
+                for prop in props {
+                    let Some(prop_name) = prop.get("name").and_then(JsonValue::as_str) else {
+                        continue;
+                    };
+                    if let Some(ty) = prop.get("type") {
+                        types.insert((name.to_string(), prop_name.to_string()), ty.clone());
+                    }
+                }
+            }
+            types
+        })
+        .get(&(element.to_string(), prop.to_string()))
+        .cloned()
 }
 
 /// Why a host must not keep compiling against `grapheme-ui/v1`.
@@ -247,7 +306,8 @@ fn element_json(element: &CatalogElement) -> JsonValue {
         "children": element.children,
         "props": element.props.iter().map(|prop| json!({
             "name": prop.name,
-            "type": prop.ty.as_str(),
+            "type": authored_prop_type(&element.name, &prop.name)
+                .unwrap_or_else(|| JsonValue::from(prop.ty.as_str())),
         })).collect::<Vec<_>>(),
         "events": element.events.iter().map(|event| json!({
             "name": event.name,
@@ -313,7 +373,19 @@ mod tests {
             .map(|prop| prop["name"].as_str().unwrap())
             .collect();
         assert_eq!(link_props, ["label", "href"]);
-        assert_eq!(link["children"], false);
+        assert_eq!(link["children"], true);
+
+        let grid = elements
+            .iter()
+            .find(|element| element["name"] == "Grid")
+            .unwrap();
+        assert_eq!(grid["children"], true);
+        assert_eq!(grid["role"], "group");
+        assert_eq!(
+            grid["props"][0],
+            json!({ "name": "columns", "type": { "list": "Float" } })
+        );
+        assert_eq!(count("Grid"), 1);
 
         let code = elements
             .iter()

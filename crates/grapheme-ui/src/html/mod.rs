@@ -41,9 +41,12 @@
 //!
 //! # Adding an element
 //!
-//! `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` are rows in
+//! `Scroll`, `Link`, `Grid`, `Markdown`, `CodeBlock`, and `Image` are rows in
 //! `STANDARD`. Add a function in `elements` and a row in that table to map
-//! another name. A host can replace a row without editing this crate:
+//! another name. A host can replace a row without editing this crate.
+//! The built-in `Link` writes the label as text when it has no children, and
+//! as `aria-label` when it does. `Grid` writes `grid-template-columns` from
+//! its `columns` prop.
 //!
 //! ```rust
 //! use grapheme_ui::html::{ElementCx, HtmlCatalog, HtmlError, RenderOptions, render_tree_with};
@@ -52,11 +55,16 @@
 //!     let href = cx.prop_str("href").unwrap_or("").to_string();
 //!     let label = cx.prop_text("label").unwrap_or_default();
 //!     cx.attr("href", &href);
+//!     let rich = cx.child_count() > 0;
+//!     if rich && !label.is_empty() {
+//!         cx.attr("aria-label", &label);
+//!     }
 //!     cx.open("a")?;
-//!     if !label.is_empty() {
+//!     if rich {
+//!         cx.children()?;
+//!     } else if !label.is_empty() {
 //!         cx.text(&label)?;
 //!     }
-//!     cx.children()?;
 //!     cx.close()
 //! }
 //!

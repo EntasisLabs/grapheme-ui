@@ -36,6 +36,7 @@ pub(crate) const STANDARD: &[(&str, super::ElementEmit)] = &[
     ("Glow", emit_glow),
     ("Scroll", emit_scroll),
     ("Link", emit_link),
+    ("Grid", emit_grid),
     ("Markdown", emit_markdown),
     ("CodeBlock", emit_code_block),
     ("Image", emit_image),
@@ -436,11 +437,43 @@ fn emit_link(cx: &mut ElementCx) -> Result<(), HtmlError> {
         }
         Err(message) => cx.warn(message),
     }
+    let rich = cx.child_count() > 0;
+    if rich {
+        cx.class("gr-link-rich");
+        if !label.is_empty() {
+            cx.attr("aria-label", &label);
+        }
+    }
     cx.open("a")?;
-    if !label.is_empty() {
+    if rich {
+        cx.children()?;
+    } else if !label.is_empty() {
         cx.text(&label)?;
     }
     cx.close()
+}
+
+fn emit_grid(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    let template = match cx.grid_columns() {
+        Ok(weights) => template_columns(&weights),
+        Err(message) => {
+            cx.warn(message);
+            "1fr".to_string()
+        }
+    };
+    cx.declare("grid-template-columns", &template)?;
+    cx.attr("role", "group");
+    cx.open("div")?;
+    cx.children()?;
+    cx.close()
+}
+
+fn template_columns(weights: &[f64]) -> String {
+    weights
+        .iter()
+        .map(|weight| format!("{}fr", format_num(*weight)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn emit_markdown(cx: &mut ElementCx) -> Result<(), HtmlError> {

@@ -49,6 +49,7 @@ mod drive;
 mod engine;
 mod error;
 mod eval_view;
+mod grid;
 pub mod guest;
 #[cfg(feature = "html")]
 pub mod html;
