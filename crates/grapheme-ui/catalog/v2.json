@@ -78,6 +78,58 @@
       "children": true,
       "props": [],
       "events": []
+    },
+    {
+      "name": "Scroll",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [],
+      "events": []
+    },
+    {
+      "name": "Link",
+      "role": "link",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "label", "type": "Text" },
+        { "name": "href", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Markdown",
+      "role": "text",
+      "content": true,
+      "children": false,
+      "props": [
+        { "name": "content", "type": "Text" }
+      ],
+      "events": []
+    },
+    {
+      "name": "CodeBlock",
+      "role": "text",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "code", "type": "Text" },
+        { "name": "title", "type": "String" },
+        { "name": "language", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Image",
+      "role": "image",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "src", "type": "String" },
+        { "name": "alt", "type": "String" }
+      ],
+      "events": []
     }
   ]
 }

@@ -22,7 +22,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, Ordering};
-use std::time::Instant;
+use web_time::Instant;
 
 use grapheme_ui::shell::Shell;
 use grapheme_ui::testing::Harness;

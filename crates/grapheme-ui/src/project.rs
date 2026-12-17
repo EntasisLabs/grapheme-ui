@@ -1,7 +1,7 @@
 //! Project an evaluated view tree onto rndr entities.
 //!
 //! Every element is an [`rndr_view::ElementAdapter`] in the surface registry.
-//! The eight built-ins live there beside the rndr_view v0 widgets. The hot
+//! The built-ins live there beside the rndr_view v0 widgets. The hot
 //! path borrows each [`EvalNode`] as a [`rndr_view::ViewNode`]; it does not
 //! build JSON.
 //!
@@ -168,6 +168,7 @@ impl Projection {
 /// Ensure `UiPlugin` is installed once on the app world.
 pub fn ensure_ui_plugin(app: &mut rndr_core::App) {
     app.add_plugin(UiPlugin);
+    crate::content::install(app);
 }
 
 /// Project `tree` under `parent`. Returns the projected root entity.
@@ -405,6 +406,9 @@ fn fallback_role(kind: &str) -> &'static str {
         "TextField" => "textbox",
         "Spacer" => "presentation",
         "Divider" => "separator",
+        "Link" => "link",
+        "Image" => "image",
+        "Markdown" | "CodeBlock" => "text",
         _ => "group",
     }
 }
@@ -438,9 +442,25 @@ fn apply_style(
         }
         return Ok(());
     }
+    if kind == "Link" {
+        style::sync_box(world, entity, &authored);
+        style::sync_paint(world, entity, &authored);
+        crate::content::refresh_link_ink(world, entity);
+        return Ok(());
+    }
     if matches!(
         kind,
-        "Column" | "Row" | "Stack" | "Spacer" | "Text" | "TextField" | "Divider"
+        "Column"
+            | "Row"
+            | "Stack"
+            | "Spacer"
+            | "Text"
+            | "TextField"
+            | "Divider"
+            | "Scroll"
+            | "Markdown"
+            | "CodeBlock"
+            | "Image"
     ) {
         style::sync_box(world, entity, &authored);
         style::sync_paint(world, entity, &authored);
@@ -460,9 +480,10 @@ fn find_label(world: &World, entity: Entity) -> Option<Entity> {
     None
 }
 
-/// The eight built-in adapters. `Text` and `Button` use the rndr-view v0
+/// Built-in adapters. `Text` and `Button` use the rndr-view v0
 /// catalog entries and these projectors, so a screen that does not set `role`
-/// or `variant` keeps its previous look.
+/// or `variant` keeps its previous look. `Scroll`, `Link`, `Markdown`,
+/// `CodeBlock`, and `Image` are appended from [`crate::content`].
 ///
 /// These two projectors will be removed once rndr_view's projectors match
 /// that look. Until then, last registration wins: `register_all` of the v0
@@ -530,6 +551,9 @@ pub(crate) fn builtin_adapters() -> Vec<ElementAdapter> {
             evict_noop,
         ),
     ]
+    .into_iter()
+    .chain(crate::content::adapters())
+    .collect()
 }
 
 fn adapter(

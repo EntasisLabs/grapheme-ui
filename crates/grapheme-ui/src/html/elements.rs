@@ -1,10 +1,10 @@
 //! One function per catalog element.
 //!
-//! Add a row to [`STANDARD`] when a catalog element ships. `Scroll`, `Link`,
-//! `Markdown`, `CodeBlock`, and `Image` are not in the catalog this crate
-//! compiles against yet. Until they are, an unknown name renders as a `div`
-//! with `data-gr-unmapped="true"` and its children still walk. A host can
-//! map a name first with [`super::HtmlCatalog::register`].
+//! Add a row to [`STANDARD`] when a catalog element needs HTML. `Scroll`,
+//! `Link`, `Markdown`, `CodeBlock`, and `Image` are in the catalog and are
+//! not mapped here yet. An unmapped name renders as a `div` with
+//! `data-gr-unmapped="true"` and its children still walk. A host can map a
+//! name with [`super::HtmlCatalog::register`].
 //!
 //! A `Link` emitter should `open("a")`, set `href`, and write the label as
 //! text so the page has a real anchor. `Image` should `void("img")` with

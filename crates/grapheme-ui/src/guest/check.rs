@@ -6,7 +6,9 @@
 //! before compile; ops, fields, and an obvious node-count are checked here.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use web_time::Instant;
 
 use grapheme_artifact::ArtifactEnvelope;
 use grapheme_artifact::mir::{MirFunction, MirInst, MirProgram, MirView, MirViewNode};
@@ -24,7 +26,10 @@ use super::{
 /// intersected with the host's registered catalog. Groups that the host did
 /// not register any members of contribute nothing.
 pub const COMPONENT_GROUPS: &[(&str, &[&str])] = &[
-    ("layout", &["Column", "Row", "Stack", "Spacer", "Divider"]),
+    (
+        "layout",
+        &["Column", "Row", "Stack", "Spacer", "Divider", "Scroll"],
+    ),
     ("text", &["Text", "TextField"]),
     ("controls", &["Button", "Switch", "Checkbox", "Slider"]),
     (
@@ -32,6 +37,10 @@ pub const COMPONENT_GROUPS: &[(&str, &[&str])] = &[
         &["Card", "Surface", "Callout", "Badge", "Glow", "Avatar"],
     ),
     ("feedback", &["ProgressBar", "ProgressRing", "Spinner"]),
+    (
+        "content",
+        &["Scroll", "Link", "Markdown", "CodeBlock", "Image"],
+    ),
 ];
 
 pub(super) fn resolve_components(

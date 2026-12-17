@@ -274,17 +274,21 @@ impl Harness {
         // the settle: two equal frames only mean the worker has not reached
         // its next step yet. The wall-clock cap keeps a stuck task from
         // hanging the test.
-        let deadline = std::time::Instant::now() + SETTLE_WORK_TIMEOUT;
+        let deadline = web_time::Instant::now() + SETTLE_WORK_TIMEOUT;
         while counted < frames {
             self.app.update();
             let current = canonical_ir(&self.ir_now()?);
             if self.with_surface(|surface, _| surface.has_work())? {
-                if std::time::Instant::now() >= deadline {
+                if web_time::Instant::now() >= deadline {
                     return Err(GraphemeUiError::Usage(format!(
                         "store action still running after {SETTLE_WORK_TIMEOUT:?}"
                     )));
                 }
                 previous = Some(current);
+                // The native worker runs on another thread. Yield so it can
+                // publish the next step. wasm32 runs the session on this
+                // thread, and `thread::sleep` panics there.
+                #[cfg(not(target_arch = "wasm32"))]
                 std::thread::sleep(std::time::Duration::from_millis(1));
                 continue;
             }

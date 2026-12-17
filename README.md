@@ -76,6 +76,26 @@ Manual checklist when a display is available:
 4. Click Increment again, then Add 5. The label becomes `Count: 7 (doubled: 14)`.
 5. Close the window. The process exits.
 
+## Browser
+
+`examples/web` mounts the same `CounterApp` glyph and, with the `web` feature, starts it through rndr's WebGPU canvas runner (`rndr_render::run`). The page provides `<canvas id="rndr">`. rndr draws into that canvas. A headless check, `mounted_counter_label`, mounts the glyph and invokes Increment without a GPU. `cargo test -p counter-web` runs that check on the host.
+
+wasm32 runs the store session on the calling thread. A plain mutation (Increment, Add 5) finishes inside the click's Update, and the label changes on that frame. A task `apply` is queued and projected on later frames, but the task body runs to completion before the browser paints. A capability that blocks the calling thread does not return to the event loop. The file watcher is native-only, so `grapheme-ui dev` stays a desktop command. Clocks go through `web-time` (`performance.now` in the browser).
+
+The page needs a browser that can create a WebGPU adapter, and it must be served over HTTP. Wasm modules do not load from `file://`. `navigator.gpu` alone is not enough: rndr stops when `requestAdapter` returns nothing.
+
+```sh
+rustup target add wasm32-unknown-unknown
+# wasm-bindgen must match the wasm-bindgen crate in Cargo.lock (0.2.130).
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+scripts/web-build.sh
+python3 -m http.server -d examples/web 8000
+```
+
+Open `http://127.0.0.1:8000`. The canvas shows `Count: 0 (doubled: 0)` with Increment and Add 5. Click Increment and the label becomes `Count: 1 (doubled: 2)`.
+
+`PROFILE=debug scripts/web-build.sh` builds the debug wasm. The script writes `examples/web/pkg/`, which is gitignored.
+
 ## Accessibility
 
 After layout, every projected button is an `AccessRole::Button` in `rndr_core::access_tree`, every projected text node is an `AccessRole::Label`, and every projected text field is an `AccessRole::TextInput` whose name is the `label` prop. The role comes from the rndr widget (`Button`, `Label`, `TextField`), and `GraphemeNode.role` repeats the View IR role on the same entity (`button`, `text`, `textbox`). `cargo test -p grapheme-ui --test access` checks both, including after a click changes the label.
@@ -137,7 +157,9 @@ Do not combine `capture` with `desktop` for that run. `desktop` enables Parley, 
 
 ## Catalog
 
-`SurfaceBuilder` merges registered element adapters into one `grapheme-ui/v2` document and passes it to the compiler. The default set is the layout builtins (`Column`, `Row`, `Stack`, `Spacer`, `TextField`, `Divider`) plus [`rndr_view::adapters`](https://github.com/EntasisLabs/rndr/pull/184) (`Card`, `Switch`, `Slider`, and the rest of rndr-view v0).
+`SurfaceBuilder` merges registered element adapters into one `grapheme-ui/v2` document and passes it to the compiler. The default set is the layout builtins (`Column`, `Row`, `Stack`, `Spacer`, `TextField`, `Divider`, `Scroll`) plus the reading elements (`Link`, `Markdown`, `CodeBlock`, `Image`) plus [`rndr_view::adapters`](https://github.com/EntasisLabs/rndr/pull/184) (`Card`, `Switch`, `Slider`, and the rest of rndr-view v0).
+
+`Scroll` is a fill-sized scroll port; its children are the scrolled content. `Link` takes `label` and `href`. A click or Enter calls rndr's `request_open_url` (`http`, `https`, and `mailto` only). `Markdown` takes `content` and mounts rndr's markdown view; a link click in that view opens the same way. `CodeBlock` takes `code`, an optional `title`, and an optional `language` (a fenced-code info string such as `rust`). Token colors come from rndr's code palette. `Image` takes `src` and `alt`. `src` is a filesystem path read when the `desktop` or `capture` feature is linked; an `http` or `https` source is not fetched. `examples/content-page.gr` uses each of them. Guest manifests can grant the set with the `content` group (`Scroll` is also in `layout`).
 
 rndr-view v0 `Text` and `Button` replace the earlier entries. There is one of each name. No prop was renamed: `Text` still takes `content` and an optional typography `role`; `Button` still takes `label` and `enabled`, plus an optional `variant`, and no longer accepts child elements. That children change is why the catalog id is `grapheme-ui/v2` rather than `grapheme-ui/v1`. A host catalog document or a `.gr` file that still names `grapheme-ui/v1` gets a diagnostic pointing at v2. A removed child or an unknown prop names the v2 props in the compile diagnostic.
 
@@ -171,7 +193,7 @@ let page = grapheme_ui::html::render_path(
 page.write(Path::new("counter.html"))?;
 ```
 
-`og:title` defaults to the document title, `og:type` to `website`, and `og:url` to the canonical URL. A `Text` role of `title` is an `h1`, `heading` an `h2`, `reading` (the default) a `p`, `code` a `code` element, and `emphasis` a `strong`. An element this crate does not map yet, including `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image` until they land in the catalog, is a `div` with `data-gr-unmapped="true"` and its children are still walked. [`HtmlCatalog::register`](crates/grapheme-ui/src/html/mod.rs) adds a mapping without editing the built-in table. `Link` should open an `<a href>`.
+`og:title` defaults to the document title, `og:type` to `website`, and `og:url` to the canonical URL. A `Text` role of `title` is an `h1`, `heading` an `h2`, `reading` (the default) a `p`, `code` a `code` element, and `emphasis` a `strong`. An element this crate does not map yet, including `Scroll`, `Link`, `Markdown`, `CodeBlock`, and `Image`, is a `div` with `data-gr-unmapped="true"` and its children are still walked. [`HtmlCatalog::register`](crates/grapheme-ui/src/html/mod.rs) adds a mapping without editing the built-in table. `Link` should open an `<a href>`.
 
 ```sh
 cargo test -p grapheme-ui --test html
