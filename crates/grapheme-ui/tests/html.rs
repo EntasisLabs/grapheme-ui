@@ -606,3 +606,97 @@ fn content_page_renders_the_reading_surface() {
     assert!(html.contains("data-gr-hydrate=\"pending\""));
     assert_snapshot("content-page.html", html);
 }
+
+#[test]
+fn link_children_are_one_anchor_and_the_label_is_the_accessible_name() {
+    let page = render_reading(
+        r#"  Column {
+    short: Link(label: "Docs", href: "https://grapheme-lang.org/docs")
+    brand: Link(href: "https://grapheme-lang.org/", label: "grapheme home") {
+      row: Row {
+        mark: Text(content: "|>", role: "code")
+        name: Text(content: "grapheme", role: "label")
+      }
+    }
+    bad: Link(href: "javascript:alert(1)", label: "Bad") {
+      Text(content: "nope")
+    }
+  }"#,
+    );
+    let html = &page.html;
+    assert!(html.contains("href=\"https://grapheme-lang.org/docs\""));
+    assert!(html.contains(">Docs</a>"));
+    assert!(!html.contains("aria-label=\"Docs\""));
+    let brand = html.find("data-gr-key=\"PageView/brand\"").unwrap();
+    let open = html[..brand].rfind("<a ").unwrap();
+    let brand_end = html[brand..].find("</a>").unwrap() + brand;
+    let anchor = &html[open..brand_end];
+    assert!(anchor.contains("aria-label=\"grapheme home\""));
+    assert!(anchor.contains("href=\"https://grapheme-lang.org/\""));
+    assert!(anchor.contains("rel=\"noopener\""));
+    assert!(anchor.contains("class=\"gr-node gr-link gr-link-rich\""));
+    assert!(anchor.contains("|&gt;"));
+    assert!(anchor.contains("grapheme"));
+    assert!(!anchor.contains(">grapheme home<"));
+    assert_eq!(html.matches("<a ").count(), 3);
+    assert!(!html.contains("javascript:"));
+    assert!(
+        page.warnings
+            .iter()
+            .any(|warning| warning.element == "Link" && warning.message.contains("javascript")),
+        "{:?}",
+        page.warnings
+    );
+    assert_snapshot("link-rich.html", html);
+}
+
+#[test]
+fn grid_lays_out_fr_tracks_and_keeps_gap_padding_and_width() {
+    let page = render_reading(
+        r#"  cols: Grid(columns: [1.4, 1, 1, 1]) {
+    style { width: fill, gap: 32, padding: { x: 32 } }
+    brand: Text(content: "grapheme")
+    learn: Text(content: "LEARN")
+    tools: Text(content: "USE")
+    design: Text(content: "DESIGN")
+  }"#,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(html.contains("data-gr-element=\"Grid\""));
+    assert!(html.contains("class=\"gr-node gr-grid\""));
+    assert!(html.contains("display: grid"));
+    assert!(html.contains("grid-template-columns: 1.4fr 1fr 1fr 1fr"));
+    assert!(html.contains("gap: 32px"));
+    assert!(html.contains("padding: 0px 32px"));
+    assert!(html.contains("width: 100%"));
+    assert!(html.contains(">grapheme</"));
+    assert!(html.contains(">LEARN</"));
+    let grid = html.find("data-gr-element=\"Grid\"").unwrap();
+    let open = html[..grid].rfind('<').unwrap();
+    let grid_tag_end = html[grid..].find('>').unwrap() + grid;
+    let tag = &html[open..=grid_tag_end];
+    assert!(tag.starts_with("<div "), "{tag}");
+    assert!(tag.contains("data-gr-key=\"PageView\""), "{tag}");
+    assert!(tag.contains("role=\"group\""), "{tag}");
+    assert_snapshot("grid.html", html);
+}
+
+#[test]
+fn grid_rejects_a_non_positive_column_weight_at_render() {
+    let page = render_reading(
+        r#"  cols: Grid(columns: [-1, 1]) {
+    Text(content: "A")
+  }"#,
+    );
+    assert!(
+        page.warnings
+            .iter()
+            .any(|warning| { warning.element == "Grid" && warning.message.contains("columns[0]") }),
+        "{:?}",
+        page.warnings
+    );
+    assert!(page.html.contains("grid-template-columns: 1fr"));
+    assert!(!page.html.contains("-1fr"));
+    assert!(page.html.contains(">A</"));
+}

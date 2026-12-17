@@ -115,6 +115,10 @@ fn apply_width(
                 upsert(decls, "justify-self", "stretch");
                 upsert(decls, "width", "100%");
             }
+            ParentAxis::Grid => {
+                upsert(decls, "min-width", "0");
+                upsert(decls, "width", "100%");
+            }
         },
         StyleSize::Hug => {
             upsert(decls, "width", "fit-content");
@@ -149,6 +153,10 @@ fn apply_height(
             }
             ParentAxis::Stack => {
                 upsert(decls, "align-self", "stretch");
+                upsert(decls, "height", "100%");
+            }
+            ParentAxis::Grid => {
+                upsert(decls, "min-height", "0");
                 upsert(decls, "height", "100%");
             }
         },

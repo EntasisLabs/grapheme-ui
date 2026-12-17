@@ -223,3 +223,66 @@ fn reading_surface_html_reconciles() {
         "reading-surface HTML should match the session: {patches:?}"
     );
 }
+
+#[test]
+fn rich_link_and_grid_hydrate_in_place() {
+    let source = r#"
+state Page {
+  name: String = "grapheme"
+}
+
+mutation Rename on Page { apply { name: "mark" } }
+
+view PageView on Page {
+  Column {
+    brand: Link(href: "https://grapheme-lang.org/", label: "grapheme home") {
+      word: Text(content: $name, role: "label")
+    }
+    cols: Grid(columns: [1.4, 1]) {
+      style { width: fill, gap: 16 }
+      a: Text(content: "Learn")
+      b: Text(content: "Use")
+    }
+    go: Button(label: "Rename") { on click: Rename }
+  }
+}
+
+glyph PageApp on Page { PageView }
+"#;
+    let html = render_str(source, None, Some("PageApp"), &PageMeta::default())
+        .expect("render")
+        .html;
+    let mut dom = HtmlDom::parse(&html).expect("parse");
+    assert_eq!(
+        dom.attr("PageView/brand", "aria-label"),
+        Some("grapheme home")
+    );
+    assert_eq!(
+        dom.attr("PageView/brand", "href"),
+        Some("https://grapheme-lang.org/")
+    );
+    assert_eq!(dom.text("PageView/brand/word").as_deref(), Some("grapheme"));
+    assert_eq!(dom.attr("PageView/cols", "data-gr-element"), Some("Grid"));
+    assert!(html.contains("grid-template-columns: 1.4fr 1fr"));
+
+    let mut session = HtmlSession::open(source, None, Some("PageApp")).expect("session");
+    assert!(
+        session.reconcile(&dom).expect("reconcile").is_empty(),
+        "the static rich link and grid should match the session"
+    );
+
+    let event = dom.event_by_target("click", "Rename").expect("rename");
+    dom.apply(&session.dispatch(&event).expect("rename"))
+        .expect("apply");
+    assert_eq!(dom.text("PageView/brand/word").as_deref(), Some("mark"));
+    assert_eq!(
+        dom.attr("PageView/brand", "aria-label"),
+        Some("grapheme home")
+    );
+    assert_eq!(
+        dom.attr("PageView/brand", "href"),
+        Some("https://grapheme-lang.org/")
+    );
+    assert!(dom.has_key("PageView/cols/a"));
+    assert!(dom.has_key("PageView/cols/b"));
+}

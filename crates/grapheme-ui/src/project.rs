@@ -315,6 +315,16 @@ impl Walk<'_> {
         };
 
         apply_style(world, self.tree, node, mounted.root, &kind)?;
+        if kind == "Grid"
+            && let Err(message) = crate::grid::install(world, self.tree, node, mounted.root)
+        {
+            self.proj.diagnostics.push(ViewDiagnostic {
+                element: kind.clone(),
+                key: node.key(self.tree).to_string(),
+                prop: Some("columns".into()),
+                message,
+            });
+        }
         let role = node
             .role(self.tree)
             .map(str::to_string)
@@ -461,6 +471,7 @@ fn apply_style(
             | "Markdown"
             | "CodeBlock"
             | "Image"
+            | "Grid"
     ) {
         style::sync_box(world, entity, &authored);
         style::sync_paint(world, entity, &authored);
@@ -499,6 +510,13 @@ pub(crate) fn builtin_adapters() -> Vec<ElementAdapter> {
         ),
         adapter(
             registry::layout_element("Row"),
+            project_group,
+            update_group,
+            vec![],
+            evict_noop,
+        ),
+        adapter(
+            registry::layout_element("Grid"),
             project_group,
             update_group,
             vec![],

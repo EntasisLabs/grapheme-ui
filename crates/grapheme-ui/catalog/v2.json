@@ -91,10 +91,20 @@
       "name": "Link",
       "role": "link",
       "content": false,
-      "children": false,
+      "children": true,
       "props": [
         { "name": "label", "type": "Text" },
         { "name": "href", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Grid",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "columns", "type": { "list": "Float" } }
       ],
       "events": []
     },

@@ -28,7 +28,9 @@ use super::{
 pub const COMPONENT_GROUPS: &[(&str, &[&str])] = &[
     (
         "layout",
-        &["Column", "Row", "Stack", "Spacer", "Divider", "Scroll"],
+        &[
+            "Column", "Row", "Stack", "Spacer", "Divider", "Scroll", "Grid",
+        ],
     ),
     ("text", &["Text", "TextField"]),
     ("controls", &["Button", "Switch", "Checkbox", "Slider"]),

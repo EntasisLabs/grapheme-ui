@@ -199,3 +199,47 @@ glyph App on S { V }
     assert!(message.contains("`label`"), "{message}");
     assert!(message.contains("`variant`"), "{message}");
 }
+
+fn catalog_program(body: &str) -> String {
+    format!(
+        "state S {{ n: Int = 0 }}\nmutation Nop on S {{ apply {{ n: $n }} }}\nview V on S {{\n{body}\n}}\nglyph App on S {{ V }}\n"
+    )
+}
+
+#[test]
+fn link_compiles_with_and_without_children() {
+    load_str(
+        &catalog_program(r#"  short: Link(label: "Docs", href: "https://grapheme-lang.org/docs")"#),
+        None,
+        None,
+    )
+    .expect("short form Link");
+    load_str(
+        &catalog_program(
+            r#"  brand: Link(href: "https://grapheme-lang.org/", label: "grapheme home") {
+    Text(content: "grapheme", role: "label")
+  }"#,
+        ),
+        None,
+        None,
+    )
+    .expect("Link with children");
+}
+
+#[test]
+fn grid_rejects_a_columns_value_that_is_not_a_float_list() {
+    let err = load_str(
+        &catalog_program(
+            r#"  cols: Grid(columns: "wide") {
+    Text(content: "A")
+  }"#,
+        ),
+        None,
+        None,
+    )
+    .unwrap_err();
+    let message = &err.diagnostics[0].message;
+    assert!(message.contains("columns"), "{message}");
+    assert!(message.contains("[Float]"), "{message}");
+    assert!(err.diagnostics[0].line.is_some(), "{err:?}");
+}
