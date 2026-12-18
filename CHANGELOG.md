@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Head links.** `PageMeta.head` and `grapheme-ui html --head` (repeatable) write one `<link>` into `<head>` before the stylesheet. Allowed relations are `stylesheet`, `preconnect`, `preload`, and `dns-prefetch`, each with an `http` or `https` href. `scripts/site-build.sh` uses it to load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts. `font` in `style { }` still only sets `font-family`.
+
+### Changed
+
+- **Landing page.** `examples/site/landing.gr` no longer includes the counter demo. That section is not on grapheme-lang.org. The live counter stays `examples/hydrate` and `examples/counter`.
+
+### Fixed
+
+- **Authored link styles.** The default link rule is `:where(a).gr-link`, so it keeps class specificity. It still beats the user-agent underline, and a later `[data-gr-key]` rule wins for `color` and `text-decoration`. Unstyled links stay `--gr-link` and underlined.
+- **Code role.** `Text` with `role: code` is monospace without the inline-code chip. The chip stays on `.gr-markdown :not(pre) > code`.
+
 ## [0.5.0] - 2026-12-18
 
 Depends on grapheme 0.13.0 (`grapheme-sdk`, `grapheme-runtime`, and `grapheme-artifact`, all from crates.io) and rndr 0.9.0 from crates.io.

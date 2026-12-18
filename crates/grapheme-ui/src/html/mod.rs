@@ -103,7 +103,8 @@ pub use emit::ElementCx;
 use grapheme_runtime::EvalTree;
 pub use live::HtmlSession;
 
-/// Page `<title>`, description, canonical URL, and Open Graph tags.
+/// Page `<title>`, description, canonical URL, Open Graph tags, and extra
+/// `<head>` links.
 ///
 /// Absent description, canonical, image, and site name are omitted. `og:title`
 /// defaults to the document title, `og:description` to the description,
@@ -130,6 +131,14 @@ pub struct PageMeta {
     pub og_type: Option<String>,
     /// `og:site_name`. Omitted when absent.
     pub site_name: Option<String>,
+    /// `<link>` elements written into `<head>` before the stylesheet, in order.
+    ///
+    /// Each entry is one void `<link>` with an `http` or `https` `href`
+    /// (`stylesheet`, `preconnect`, `preload`, or `dns-prefetch`). This is how
+    /// a site build loads a webfont. `font` in `style { }` only sets
+    /// `font-family`; the renderer does not fetch a face. A script or any tag
+    /// other than `<link>` is rejected.
+    pub head: Vec<String>,
 }
 
 /// Glyph name and element table for one render.
@@ -370,7 +379,7 @@ pub fn render_tree(tree: &EvalTree, meta: &PageMeta) -> Result<HtmlPage, HtmlErr
 /// An unevaluated tree, a missing key, or a rejected `style` block.
 pub fn render_tree_with(tree: &EvalTree, options: &RenderOptions) -> Result<HtmlPage, HtmlError> {
     let (body, rules, warnings) = emit::render(tree, options.catalog.clone(), &options.themes)?;
-    let html = document::document(&options.meta, options.glyph.as_deref(), &body, &rules);
+    let html = document::document(&options.meta, options.glyph.as_deref(), &body, &rules)?;
     Ok(HtmlPage {
         html,
         warnings,

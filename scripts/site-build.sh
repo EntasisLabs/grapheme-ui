@@ -6,6 +6,8 @@
 #
 # Writes $OUT/index.html (default site-out/index.html). The folder is not
 # named dist or build. Meta matches the live grapheme-lang.org landing page.
+# --head loads IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500. `font` in
+# the page only names the family; grapheme itself does not fetch a face.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,7 +28,10 @@ cargo run -p grapheme-ui-cli --quiet -- html examples/site/landing.gr \
   --og-image "https://grapheme-lang.org/og.png" \
   --og-url "https://grapheme-lang.org/" \
   --og-type website \
-  --site-name Grapheme
+  --site-name Grapheme \
+  --head '<link rel="preconnect" href="https://fonts.googleapis.com">' \
+  --head '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' \
+  --head '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">'
 
 echo "Wrote $out/index.html"
 echo "Serve with: python3 -m http.server -d $out 8000"
