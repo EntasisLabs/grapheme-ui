@@ -29,14 +29,18 @@ notify = "6.1.1"
 web-time = "1.1"
 
 # Language runtime: View IR + headless app session (RFC-0007). No renderer.
-# grapheme 0.12.0 from crates.io. grapheme-sdk stays on the slim feature.
-# grapheme-runtime defaults are off so its default `stage-b` feature does not
-# pull grapheme-aot-container.
-grapheme-sdk = { version = "0.12.0", default-features = false, features = ["slim"] }
-grapheme-runtime = { version = "0.12.0", default-features = false }
+# grapheme-sdk stays on the slim feature. grapheme-runtime defaults are off
+# so its default `stage-b` feature does not pull grapheme-aot-container.
+#
+# TODO: grapheme 0.13.0 is not on crates.io yet. These three crates are pinned
+# to the EntasisLabs/grapheme#72 merge (ec4503b) so this tree can consume the
+# adopted UI syntax. Switch them to crates.io grapheme 0.13.0 before merge.
+# rndr stays 0.9.0 from crates.io.
+grapheme-sdk = { version = "0.12.0", git = "https://github.com/EntasisLabs/grapheme.git", rev = "ec4503b24c105761e56762a5b6a6878103bf7a1e", default-features = false, features = ["slim"] }
+grapheme-runtime = { version = "0.12.0", git = "https://github.com/EntasisLabs/grapheme.git", rev = "ec4503b24c105761e56762a5b6a6878103bf7a1e", default-features = false }
 # Guest checks walk the MIR envelope (`ArtifactEnvelope`), which the SDK
-# returns but does not re-export. grapheme 0.12.0 uses artifact 0.6.0.
-grapheme-artifact = { version = "0.6.0" }
+# returns but does not re-export.
+grapheme-artifact = { version = "0.6.0", git = "https://github.com/EntasisLabs/grapheme.git", rev = "ec4503b24c105761e56762a5b6a6878103bf7a1e" }
 
 # Renderer: opt-in at the *application* Cargo.toml (model A). This bridge is
 # the only crate that depends on both Grapheme and rndr. rndr never depends

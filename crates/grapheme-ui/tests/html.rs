@@ -295,11 +295,12 @@ view V on S {
 }
 glyph App on S { V }
 "#;
-    let err = render_str(source, None, Some("App"), &PageMeta::default()).unwrap_err();
-    let HtmlError::Render(message) = err else {
-        panic!("expected a style error, got {err}");
-    };
-    assert!(message.contains("sets no paint"), "{message}");
+    let page = render_str(source, None, Some("App"), &PageMeta::default()).unwrap();
+    assert!(
+        page.html.contains(":hover") && page.html.contains("gap: 4px"),
+        "a hover block may set layout, not only paint\n{}",
+        page.html
+    );
 }
 
 #[test]
@@ -382,6 +383,7 @@ fn a_registered_emitter_writes_a_real_anchor() {
             },
             catalog,
             glyph: Some("Site".into()),
+            ..RenderOptions::default()
         },
     )
     .unwrap();

@@ -240,12 +240,15 @@ pub(crate) fn refresh_link_ink(world: &mut World, entity: Entity) {
     };
     let color = label.color.unwrap_or_else(|| link_color(world));
     let end = label.text.len();
-    world.insert(
-        entity,
-        Spans {
-            runs: vec![TextSpan::new(0, end, color).underline()],
-        },
-    );
+    let underline = world
+        .get::<crate::style::LinkUnderline>(entity)
+        .map(|flag| flag.0)
+        .unwrap_or(true);
+    let mut span = TextSpan::new(0, end, color);
+    if underline {
+        span = span.underline();
+    }
+    world.insert(entity, Spans { runs: vec![span] });
 }
 
 fn paint_link(world: &mut World, entity: Entity) {

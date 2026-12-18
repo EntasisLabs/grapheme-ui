@@ -356,7 +356,16 @@ impl Walk<'_> {
                     style::pin_overlay(world, &order);
                 }
                 if kind == "Column" || kind == "Row" {
-                    let authored = style::read(self.tree, node.prop(self.tree, "style"))?;
+                    let themes = world
+                        .resource::<crate::theme::ThemeBook>()
+                        .cloned()
+                        .unwrap_or_default();
+                    let authored = style::read(
+                        self.tree,
+                        node.prop(self.tree, "style"),
+                        &themes,
+                        node.prop_str(self.tree, "role"),
+                    )?;
                     fill_for_children(world, mounted.root, &order, authored.sizes());
                 }
             }
@@ -442,7 +451,16 @@ fn apply_style(
     entity: Entity,
     kind: &str,
 ) -> Result<(), GraphemeUiError> {
-    let authored = style::read(tree, node.prop(tree, "style"))?;
+    let themes = world
+        .resource::<crate::theme::ThemeBook>()
+        .cloned()
+        .unwrap_or_default();
+    let authored = style::read(
+        tree,
+        node.prop(tree, "style"),
+        &themes,
+        node.prop_str(tree, "role"),
+    )?;
     if kind == "Button" {
         let enabled = node.prop_bool(tree, "enabled").unwrap_or(true);
         if let Some(label) = find_label(world, entity)
@@ -455,6 +473,7 @@ fn apply_style(
     if kind == "Link" {
         style::sync_box(world, entity, &authored);
         style::sync_paint(world, entity, &authored);
+        style::sync_text(world, entity, &authored);
         crate::content::refresh_link_ink(world, entity);
         return Ok(());
     }
@@ -475,6 +494,7 @@ fn apply_style(
     ) {
         style::sync_box(world, entity, &authored);
         style::sync_paint(world, entity, &authored);
+        style::sync_text(world, entity, &authored);
     }
     Ok(())
 }

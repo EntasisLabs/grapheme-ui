@@ -6,10 +6,12 @@ use grapheme_runtime::AppSnapshot;
 use grapheme_sdk::GraphemeEngine;
 
 use crate::load::{Diagnostic, LoadError};
+use crate::theme::ThemeBook;
 
 pub(crate) struct Mounted {
     pub session: grapheme_sdk::GraphemeStoreSession,
     pub snapshot: AppSnapshot,
+    pub themes: ThemeBook,
 }
 
 pub(crate) fn open_session(
@@ -32,22 +34,17 @@ pub(crate) fn open_session(
         .element_catalog(&catalog)
         .map_err(|err| one(from_sdk(&err, path)))?
         .build();
-    let mut session = engine
-        .store_session(source)
-        .map_err(|err| one(from_sdk(&err, path)))?;
+    let (mut session, themes) =
+        crate::program::open_session(&engine, source).map_err(|err| one(from_sdk(&err, path)))?;
     session.set_export_ir(false);
     let snapshot = session
         .mount(glyph)
         .map_err(|err| one(from_sdk(&err, path)))?;
-    Ok(Mounted { session, snapshot })
-}
-
-pub(crate) fn mount_source(
-    source: &str,
-    path: Option<&Path>,
-    glyph: Option<&str>,
-) -> Result<AppSnapshot, LoadError> {
-    open_session(source, path, glyph).map(|mounted| mounted.snapshot)
+    Ok(Mounted {
+        session,
+        snapshot,
+        themes,
+    })
 }
 
 fn one(diagnostic: Diagnostic) -> LoadError {

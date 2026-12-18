@@ -1,11 +1,36 @@
 //! Fr weights for a `Grid`.
 //!
-//! [`column_weights`] is the only read of the track list. Today that list is
-//! the `columns` prop. A later `below()` override replaces the weights here,
-//! before the HTML emitter or the rndr projector lays the tracks out.
+//! [`column_plan`] is the only read of the track list. The resting list is
+//! `style.columns` when that key is set, otherwise the `columns` prop.
+//! Each `below(px) { columns }` entry replaces that list at that max width.
+//! HTML writes one `grid-template-columns` rule per entry. The native
+//! projector picks the entry for the current viewport width.
 
+use grapheme_runtime::eval_tree::StyleNumber;
 use grapheme_runtime::{EvalNode, EvalTree, PropValue};
 use rndr_core::{Entity, Grid, Layout, Track, World};
+
+/// Resting tracks and the `below(px)` replacements, narrowest last.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ColumnPlan {
+    pub base: Vec<f64>,
+    pub below: Vec<(i64, Vec<f64>)>,
+}
+
+impl ColumnPlan {
+    /// Tracks for a viewport `width` in px. The narrowest matching `below` wins.
+    pub(crate) fn at(&self, width: f32) -> Vec<f64> {
+        let mut chosen = self.base.clone();
+        let mut best: Option<i64> = None;
+        for (px, weights) in &self.below {
+            if width <= *px as f32 && best.is_none_or(|current| *px < current) {
+                best = Some(*px);
+                chosen = weights.clone();
+            }
+        }
+        chosen
+    }
+}
 
 /// Read the column tracks for `node`.
 ///
@@ -13,7 +38,43 @@ use rndr_core::{Entity, Grid, Layout, Track, World};
 /// the catalog says `Float`. An empty list, a non-number, or a non-positive
 /// weight is an error; callers fall back to one `1fr` column.
 pub(crate) fn column_weights(tree: &EvalTree, node: &EvalNode) -> Result<Vec<f64>, String> {
-    weights_of(node.prop(tree, "columns"))
+    Ok(column_plan(tree, node)?.base)
+}
+
+/// Resting tracks plus every `below()` replacement.
+pub(crate) fn column_plan(tree: &EvalTree, node: &EvalNode) -> Result<ColumnPlan, String> {
+    let slots = node.prop(tree, "style").and_then(PropValue::as_style);
+    let base = if let Some(columns) = slots.and_then(|slots| slots.columns.as_ref()) {
+        weights_from_style(columns)?
+    } else {
+        weights_of(node.prop(tree, "columns"))?
+    };
+    let mut below = Vec::new();
+    if let Some(slots) = slots {
+        for item in &slots.below {
+            if let Some(columns) = &item.style.columns {
+                below.push((item.px, weights_from_style(columns)?));
+            }
+        }
+    }
+    Ok(ColumnPlan { base, below })
+}
+
+pub(crate) fn weights_from_style(columns: &[StyleNumber]) -> Result<Vec<f64>, String> {
+    if columns.is_empty() {
+        return Err("columns is empty".to_string());
+    }
+    let mut weights = Vec::with_capacity(columns.len());
+    for (index, item) in columns.iter().enumerate() {
+        let weight = item.as_f64();
+        if !weight.is_finite() || weight <= 0.0 {
+            return Err(format!(
+                "columns[{index}] must be a finite fr weight greater than 0, found {weight}"
+            ));
+        }
+        weights.push(weight);
+    }
+    Ok(weights)
 }
 
 fn weights_of(value: Option<&PropValue>) -> Result<Vec<f64>, String> {
@@ -56,15 +117,37 @@ pub(crate) fn install(
         .get::<Layout>(entity)
         .map(|layout| layout.gap)
         .unwrap_or(0.0);
-    match column_weights(tree, node) {
-        Ok(weights) => {
-            write_grid(world, entity, &weights, gap);
+    match column_plan(tree, node) {
+        Ok(plan) => {
+            let width = world
+                .resource::<rndr_core::Viewport>()
+                .map(|viewport| viewport.width)
+                .unwrap_or(800.0);
+            write_grid(world, entity, &plan.at(width), gap);
+            world.insert(entity, plan);
             Ok(())
         }
         Err(message) => {
             write_grid(world, entity, &[1.0], gap);
             Err(message)
         }
+    }
+}
+
+impl rndr_core::Component for ColumnPlan {}
+
+/// Re-pick tracks after the viewport width changes.
+pub(crate) fn refresh(world: &mut World, width: f32) {
+    let entities = world.entities_with::<ColumnPlan>();
+    for entity in entities {
+        let Some(plan) = world.get::<ColumnPlan>(entity).cloned() else {
+            continue;
+        };
+        let gap = world
+            .get::<Layout>(entity)
+            .map(|layout| layout.gap)
+            .unwrap_or(0.0);
+        write_grid(world, entity, &plan.at(width), gap);
     }
 }
 

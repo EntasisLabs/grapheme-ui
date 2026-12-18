@@ -464,6 +464,7 @@ fn event_attrs(tree: &EvalTree, node: &EvalNode) -> Vec<(String, String)> {
 pub(crate) fn render(
     tree: &EvalTree,
     catalog: HtmlCatalog,
+    themes: &crate::theme::ThemeBook,
 ) -> Result<(String, String, Vec<HtmlWarning>), HtmlError> {
     if !tree.is_evaluated() {
         return Err(HtmlError::render("view tree was not evaluated"));
@@ -477,7 +478,25 @@ pub(crate) fn render(
         ParentAxis::Column,
         StackSlot::None,
     )?;
-    Ok((writer.body, writer.rules, writer.warnings))
+    let mut rules = theme_rules(themes);
+    rules.push_str(&writer.rules);
+    Ok((writer.body, rules, writer.warnings))
+}
+
+fn theme_rules(themes: &crate::theme::ThemeBook) -> String {
+    if themes.is_empty() {
+        return String::new();
+    }
+    let (light, dark) = themes.css_blocks();
+    let mut css = String::from(":root {\n");
+    css.push_str(&light);
+    css.push_str("}\n");
+    if !dark.is_empty() {
+        css.push_str("@media (prefers-color-scheme: dark) {\n  :root {\n");
+        css.push_str(&dark);
+        css.push_str("  }\n}\n");
+    }
+    css
 }
 
 fn emit_node(
@@ -509,7 +528,8 @@ fn emit_node(
             message: "duplicate data-gr-key".to_string(),
         });
     }
-    let mut style = style_css::read_style(tree, node, parent)
+    let text_role = node.prop_str(tree, "role");
+    let mut style = style_css::read_style(tree, node, parent, text_role)
         .map_err(|err| HtmlError::render(format!("node '{key}': {err}")))?;
     if matches!(element.as_str(), "Column" | "Row") && !style.gap_set {
         match node.prop_f64(tree, "gap") {

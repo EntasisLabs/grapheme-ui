@@ -5,14 +5,15 @@
 //! is the only place those names become rndr types. It does not parse Grapheme.
 
 use crate::error::GraphemeUiError;
+use grapheme_runtime::eval_tree::{StyleLength, StyleMargin, ThemePaint};
 use grapheme_runtime::{
     Color as AuthoredColor, EvalTree, PropValue, StyleEdges, StyleNumber, StylePadding, StyleSize,
     StyleSlots, StyleWeight,
 };
 use rndr_core::{
-    Absolute, Align, App, Color, Entity, Focus, Input, Items, Justify, Label, Layout, MaxSize,
-    Padding, Parent, Schedule, Size, TextStyle, World, hit_test, interaction_pressed,
-    system_appearance,
+    Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Input, Items, Justify,
+    Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Sticky, TextOverflow,
+    TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed, system_appearance,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
 
@@ -25,6 +26,11 @@ pub(crate) struct ForcedAppearance(pub Appearance);
 pub(crate) enum StyleColor {
     Token(Token),
     Explicit(Color),
+    /// An author theme token. `dark` is the light color when the token has no override.
+    Adaptive {
+        light: Color,
+        dark: Color,
+    },
 }
 
 impl StyleColor {
@@ -32,6 +38,13 @@ impl StyleColor {
         match self {
             StyleColor::Token(token) => theme.color(token),
             StyleColor::Explicit(color) => color,
+            StyleColor::Adaptive { light, dark } => {
+                if theme.appearance == Appearance::Dark {
+                    dark
+                } else {
+                    light
+                }
+            }
         }
     }
 }
@@ -96,7 +109,78 @@ pub(crate) struct Style {
     pressed: Option<Paint>,
     focused: Option<Paint>,
     disabled: Option<Paint>,
+    direction: Option<Axis>,
+    wrap: Option<bool>,
+    /// `position: sticky` inset. `None` leaves the element in flow.
+    sticky_top: Option<f32>,
+    radius: Option<f32>,
+    border_width: Option<f32>,
+    border_color: Option<StyleColor>,
+    opacity: Option<f32>,
+    /// Horizontal `auto` margins center on the cross axis.
+    margin_x_auto: bool,
+    font: Option<String>,
+    /// Line box as a multiple of the font size.
+    line_ratio: Option<f32>,
+    /// Extra advance in ems.
+    letter_spacing_em: Option<f32>,
+    transform: Option<TextCase>,
+    whitespace: Option<WhiteSpace>,
+    decoration: Option<TextDecoration>,
+    below: Vec<Break>,
 }
+
+/// `transform` on text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextCase {
+    Upper,
+    Lower,
+    Capitalize,
+    None,
+}
+
+/// `whitespace`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WhiteSpace {
+    Normal,
+    Pre,
+    PreWrap,
+    NoWrap,
+}
+
+/// `decoration`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextDecoration {
+    None,
+    Underline,
+}
+
+/// One `below(px)` override. Nested `below` stays empty.
+#[derive(Clone, Debug, Default)]
+struct Break {
+    px: i64,
+    style: Style,
+}
+
+/// Sizes captured the first time a breakpoint overrides them.
+#[derive(Clone, Copy, Debug, Default)]
+struct RestLayout {
+    axis: Option<Axis>,
+    width: Option<Size>,
+    height: Option<Size>,
+}
+
+impl rndr_core::Component for RestLayout {}
+
+/// Authored style, reapplied when the viewport width changes.
+#[derive(Clone, Debug)]
+struct AuthoredStyle(Style);
+impl rndr_core::Component for AuthoredStyle {}
+
+/// Short-form link underline. `false` is `decoration: none`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LinkUnderline(pub bool);
+impl rndr_core::Component for LinkUnderline {}
 
 impl Style {
     /// Whether `style { width }` / `style { height }` was authored.
@@ -147,9 +231,14 @@ pub(crate) fn install(app: &mut App) {
     app.world_mut().insert_resource(StyleSystemsInstalled);
     app.add_system_front(Schedule::Layout, follow_appearance);
     app.add_system(Schedule::Layout, apply_authored_style);
+    app.add_system(Schedule::Layout, apply_breakpoints);
 }
 
 pub(crate) fn sync_box(world: &mut World, entity: Entity, style: &Style) {
+    world.insert(entity, AuthoredStyle(style.clone()));
+    let style_owned = active_style(style, viewport_width(world));
+    let style = &style_owned;
+    remember_rest(world, entity, style);
     if let Some(layout) = world.get_mut::<Layout>(entity) {
         if let Some(gap) = style.gap {
             layout.gap = gap;
@@ -224,13 +313,130 @@ pub(crate) fn sync_box(world: &mut World, entity: Entity, style: &Style) {
             );
         }
     }
+    apply_extras(world, entity, style);
+}
+
+fn remember_rest(world: &mut World, entity: Entity, style: &Style) {
+    let mut rest = world.get::<RestLayout>(entity).copied().unwrap_or_default();
+    if let Some(layout) = world.get::<Layout>(entity).copied() {
+        if style.direction.is_some() && rest.axis.is_none() {
+            rest.axis = Some(layout.axis);
+        }
+        if style.width.is_some() && rest.width.is_none() {
+            rest.width = Some(layout.width);
+        }
+        if style.height.is_some() && rest.height.is_none() {
+            rest.height = Some(layout.height);
+        }
+    }
+    if rest.axis.is_some() || rest.width.is_some() || rest.height.is_some() {
+        world.insert(entity, rest);
+    }
+}
+
+fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
+    if let Some(direction) = style.direction {
+        if let Some(layout) = world.get_mut::<Layout>(entity) {
+            layout.axis = direction;
+        }
+    } else if let Some(axis) = world.get::<RestLayout>(entity).and_then(|rest| rest.axis)
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.axis = axis;
+    }
+    if style.width.is_none()
+        && let Some(width) = world.get::<RestLayout>(entity).and_then(|rest| rest.width)
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.width = width;
+    }
+    if style.height.is_none()
+        && let Some(height) = world.get::<RestLayout>(entity).and_then(|rest| rest.height)
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.height = height;
+    }
+    match style.wrap {
+        Some(true) => world.insert(
+            entity,
+            Wrap {
+                line_gap: style.gap.unwrap_or(0.0),
+            },
+        ),
+        Some(false) | None => {
+            if world.has::<Wrap>(entity) {
+                world.remove::<Wrap>(entity);
+            }
+        }
+    }
+    match style.sticky_top {
+        Some(top) => world.insert(entity, Sticky::top(top)),
+        None => {
+            if world.has::<Sticky>(entity) {
+                world.remove::<Sticky>(entity);
+            }
+        }
+    }
+    match style.radius {
+        Some(radius) => world.insert(entity, Radius(radius)),
+        None => {
+            if world.has::<Radius>(entity) {
+                world.remove::<Radius>(entity);
+            }
+        }
+    }
+    match (style.border_width, style.border_color) {
+        (Some(width), Some(color)) => {
+            let theme = world.resource::<UiTheme>().cloned().unwrap_or_default();
+            world.insert(
+                entity,
+                Border {
+                    color: color.resolve(&theme),
+                    width,
+                },
+            );
+        }
+        _ => {
+            if world.has::<Border>(entity) {
+                world.remove::<Border>(entity);
+            }
+        }
+    }
+    match style.opacity {
+        Some(opacity) => world.insert(entity, Opacity(opacity)),
+        None => {
+            if world.has::<Opacity>(entity) {
+                world.remove::<Opacity>(entity);
+            }
+        }
+    }
+    if style.margin_x_auto {
+        world.insert(entity, AlignSelf(Items::Center));
+    } else if world.has::<AlignSelf>(entity) {
+        world.remove::<AlignSelf>(entity);
+    }
+    if let Some(decoration) = style.decoration {
+        world.insert(
+            entity,
+            LinkUnderline(decoration == TextDecoration::Underline),
+        );
+    } else if world.has::<LinkUnderline>(entity) {
+        world.remove::<LinkUnderline>(entity);
+    }
 }
 
 /// Remember fill and text colour so a later theme change can recolor them.
 pub(crate) fn sync_paint(world: &mut World, entity: Entity, style: &Style) {
+    let style_owned = active_style(style, viewport_width(world));
+    let style = &style_owned;
     remember(world, entity, style.paint.fill, true);
     remember(world, entity, style.paint.ink, false);
-    if style.paint.font_size.is_some() || style.paint.weight.is_some() {
+    if style.paint.font_size.is_some()
+        || style.paint.weight.is_some()
+        || style.font.is_some()
+        || style.line_ratio.is_some()
+        || style.letter_spacing_em.is_some()
+    {
         let mut text = world.get::<TextStyle>(entity).cloned().unwrap_or_default();
         if let Some(size) = style.paint.font_size {
             text.size = size;
@@ -238,7 +444,41 @@ pub(crate) fn sync_paint(world: &mut World, entity: Entity, style: &Style) {
         if let Some(weight) = style.paint.weight {
             text.weight = weight;
         }
+        if let Some(font) = &style.font {
+            text.family = font.clone();
+        }
+        if let Some(ratio) = style.line_ratio {
+            text.line_height = Some(ratio);
+        }
+        if let Some(em) = style.letter_spacing_em {
+            text.letter_spacing = em * text.size;
+        }
         world.insert(entity, text);
+    }
+    if let Some(whitespace) = style.whitespace
+        && let Some(label) = world.get_mut::<Label>(entity)
+    {
+        label.overflow = match whitespace {
+            WhiteSpace::Normal | WhiteSpace::PreWrap => TextOverflow::Wrap,
+            WhiteSpace::Pre | WhiteSpace::NoWrap => TextOverflow::Visible,
+        };
+    }
+}
+
+/// Rewrite a label that was just set from the source prop.
+pub(crate) fn sync_text(world: &mut World, entity: Entity, style: &Style) {
+    let Some(case) = style.transform else {
+        return;
+    };
+    let Some(whitespace) = style.whitespace else {
+        if let Some(label) = world.get_mut::<Label>(entity) {
+            label.text = apply_case(&label.text, case);
+        }
+        return;
+    };
+    if let Some(label) = world.get_mut::<Label>(entity) {
+        label.text = apply_space(&label.text, whitespace);
+        label.text = apply_case(&label.text, case);
     }
 }
 
@@ -345,6 +585,130 @@ pub(crate) fn pin_overlay(world: &mut World, children: &[Entity]) {
     }
 }
 
+fn viewport_width(world: &World) -> f32 {
+    world
+        .resource::<Viewport>()
+        .map(|viewport| viewport.width)
+        .unwrap_or(800.0)
+}
+
+fn active_style(style: &Style, width: f32) -> Style {
+    let mut out = style.clone();
+    out.below.clear();
+    let mut matching: Vec<&Break> = style
+        .below
+        .iter()
+        .filter(|item| width <= item.px as f32)
+        .collect();
+    matching.sort_by_key(|item| std::cmp::Reverse(item.px));
+    for item in matching {
+        overlay(&mut out, &item.style);
+    }
+    out
+}
+
+fn overlay(base: &mut Style, over: &Style) {
+    if over.width.is_some() {
+        base.width = over.width;
+    }
+    if over.height.is_some() {
+        base.height = over.height;
+    }
+    if over.direction.is_some() {
+        base.direction = over.direction;
+    }
+    if over.wrap.is_some() {
+        base.wrap = over.wrap;
+    }
+    if over.sticky_top.is_some() {
+        base.sticky_top = over.sticky_top;
+    }
+    if over.gap.is_some() {
+        base.gap = over.gap;
+    }
+    if over.paint.fill.is_some() {
+        base.paint.fill = over.paint.fill;
+    }
+    if over.paint.ink.is_some() {
+        base.paint.ink = over.paint.ink;
+    }
+    if over.paint.font_size.is_some() {
+        base.paint.font_size = over.paint.font_size;
+    }
+    if over.paint.weight.is_some() {
+        base.paint.weight = over.paint.weight;
+    }
+    if over.font.is_some() {
+        base.font.clone_from(&over.font);
+    }
+    if over.line_ratio.is_some() {
+        base.line_ratio = over.line_ratio;
+    }
+    if over.radius.is_some() {
+        base.radius = over.radius;
+    }
+    if over.border_width.is_some() {
+        base.border_width = over.border_width;
+        base.border_color = over.border_color;
+    }
+    if over.opacity.is_some() {
+        base.opacity = over.opacity;
+    }
+}
+
+fn apply_case(text: &str, case: TextCase) -> String {
+    match case {
+        TextCase::Upper => text.to_uppercase(),
+        TextCase::Lower => text.to_lowercase(),
+        TextCase::Capitalize => {
+            let mut chars = text.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
+        TextCase::None => text.to_string(),
+    }
+}
+
+fn apply_space(text: &str, whitespace: WhiteSpace) -> String {
+    match whitespace {
+        WhiteSpace::Pre | WhiteSpace::PreWrap => text.to_string(),
+        WhiteSpace::Normal | WhiteSpace::NoWrap => {
+            let mut out = String::new();
+            let mut gap = false;
+            for ch in text.chars() {
+                if ch.is_whitespace() {
+                    gap = true;
+                } else {
+                    if gap && !out.is_empty() {
+                        out.push(' ');
+                    }
+                    gap = false;
+                    out.push(ch);
+                }
+            }
+            out
+        }
+    }
+}
+
+fn apply_breakpoints(world: &mut World) {
+    let width = viewport_width(world);
+    let styled = world.entities_with::<AuthoredStyle>();
+    for entity in styled {
+        let Some(style) = world.get::<AuthoredStyle>(entity).cloned() else {
+            continue;
+        };
+        if style.0.below.is_empty() {
+            continue;
+        }
+        sync_box(world, entity, &style.0);
+        sync_paint(world, entity, &style.0);
+    }
+    crate::grid::refresh(world, width);
+}
+
 fn follow_appearance(world: &mut World) {
     let mut theme = world.resource::<UiTheme>().cloned().unwrap_or_default();
     if let Some(forced) = world.resource::<ForcedAppearance>().copied() {
@@ -442,7 +806,12 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
 ///
 /// `style` is [`StyleSlots`] when the compiler checked it. Anything else is
 /// rejected: a host does not guess at an untyped object.
-pub(crate) fn read(tree: &EvalTree, style: Option<&PropValue>) -> Result<Style, GraphemeUiError> {
+pub(crate) fn read(
+    tree: &EvalTree,
+    style: Option<&PropValue>,
+    themes: &crate::theme::ThemeBook,
+    text_role: Option<&str>,
+) -> Result<Style, GraphemeUiError> {
     let Some(value) = style else {
         return Ok(Style::default());
     };
@@ -454,10 +823,15 @@ pub(crate) fn read(tree: &EvalTree, style: Option<&PropValue>) -> Result<Style, 
             "style must be an object".to_string(),
         ));
     };
-    from_slots(tree, slots)
+    from_slots(tree, slots, themes, text_role)
 }
 
-fn from_slots(tree: &EvalTree, slots: &StyleSlots) -> Result<Style, GraphemeUiError> {
+fn from_slots(
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    themes: &crate::theme::ThemeBook,
+    text_role: Option<&str>,
+) -> Result<Style, GraphemeUiError> {
     let mut style = Style::default();
     if let Some(width) = slots.width {
         style.width = Some(size_of("width", width)?);
@@ -487,29 +861,229 @@ fn from_slots(tree: &EvalTree, slots: &StyleSlots) -> Result<Style, GraphemeUiEr
     if let Some(justify) = slots.justify {
         style.justify = Some(justify_of(tree.resolve(justify))?);
     }
-    style.paint = paint_of(tree, slots)?;
+    style.paint = paint_of(tree, slots, themes)?;
     if let Some(hover) = &slots.hover {
-        style.hover = Some(state_paint("hover", tree, hover)?);
+        style.hover = Some(state_paint("hover", tree, hover, themes)?);
     }
     if let Some(pressed) = &slots.pressed {
-        style.pressed = Some(state_paint("pressed", tree, pressed)?);
+        style.pressed = Some(state_paint("pressed", tree, pressed, themes)?);
     }
     if let Some(focused) = &slots.focused {
-        style.focused = Some(state_paint("focused", tree, focused)?);
+        style.focused = Some(state_paint("focused", tree, focused, themes)?);
     }
     if let Some(disabled) = &slots.disabled {
-        style.disabled = Some(state_paint("disabled", tree, disabled)?);
+        style.disabled = Some(state_paint("disabled", tree, disabled, themes)?);
+    }
+    box_fields(&mut style, tree, slots, themes, text_role)?;
+    for item in &slots.below {
+        let mut over = Style {
+            paint: paint_of(tree, &item.style, themes)?,
+            ..Style::default()
+        };
+        box_fields(&mut over, tree, &item.style, themes, text_role)?;
+        if let Some(width) = item.style.width {
+            over.width = Some(size_of("width", width)?);
+        }
+        if let Some(height) = item.style.height {
+            over.height = Some(size_of("height", height)?);
+        }
+        style.below.push(Break {
+            px: item.px,
+            style: over,
+        });
     }
     Ok(style)
 }
 
-fn paint_of(tree: &EvalTree, slots: &StyleSlots) -> Result<Paint, GraphemeUiError> {
-    let mut paint = Paint::default();
-    if let Some(fill) = &slots.fill {
-        paint.fill = Some(color_of("fill", tree, fill)?);
+fn box_fields(
+    style: &mut Style,
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    themes: &crate::theme::ThemeBook,
+    text_role: Option<&str>,
+) -> Result<(), GraphemeUiError> {
+    if let Some(direction) = slots.direction {
+        style.direction = Some(match tree.resolve(direction) {
+            "row" => Axis::Row,
+            "column" => Axis::Column,
+            other => {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'direction' expects row or column, found {other}"
+                )));
+            }
+        });
     }
-    if let Some(ink) = &slots.color {
-        paint.ink = Some(color_of("color", tree, ink)?);
+    if let Some(wrap) = slots.wrap {
+        style.wrap = Some(wrap);
+    }
+    if let Some(position) = slots.position {
+        match tree.resolve(position) {
+            "static" => style.sticky_top = None,
+            "sticky" => {
+                let top = slots
+                    .top
+                    .map(|top| length_of("top", top))
+                    .transpose()?
+                    .unwrap_or(0.0);
+                style.sticky_top = Some(top);
+            }
+            other => {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'position' expects static or sticky, found {other}"
+                )));
+            }
+        }
+    } else if let Some(top) = slots.top {
+        style.sticky_top = Some(length_of("top", top)?);
+    }
+    if let Some(radius) = slots.radius {
+        style.radius = Some(length_of("radius", radius)?);
+    }
+    if let Some(border) = &slots.border {
+        style.border_width = Some(length_of("border", border.width)?);
+        style.border_color = Some(paint_color(
+            "border",
+            tree,
+            border.color.as_ref(),
+            border.theme.as_ref(),
+            themes,
+        )?);
+    }
+    if let Some(opacity) = slots.opacity {
+        let value = opacity.as_f64();
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err(GraphemeUiError::Unsupported(format!(
+                "style property 'opacity' expects a number from 0 through 1, found {value}"
+            )));
+        }
+        style.opacity = Some(value as f32);
+    }
+    if let Some(margin) = slots.margin {
+        style.margin_x_auto = matches!(margin.left, Some(StyleLength::Auto))
+            || matches!(margin.right, Some(StyleLength::Auto));
+        margin_padding(margin)?;
+    }
+    if let Some(font) = slots.font {
+        style.font = Some(tree.resolve(font).to_string());
+    }
+    if let Some(spacing) = slots.letter_spacing {
+        style.letter_spacing_em = Some(spacing.as_f64() as f32);
+    }
+    if let Some(transform) = slots.transform {
+        style.transform = Some(match tree.resolve(transform) {
+            "uppercase" => TextCase::Upper,
+            "lowercase" => TextCase::Lower,
+            "capitalize" => TextCase::Capitalize,
+            "none" => TextCase::None,
+            other => {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'transform' expects uppercase, lowercase, capitalize, or none, found {other}"
+                )));
+            }
+        });
+    }
+    if let Some(whitespace) = slots.whitespace {
+        style.whitespace = Some(match tree.resolve(whitespace) {
+            "normal" => WhiteSpace::Normal,
+            "pre" => WhiteSpace::Pre,
+            "pre_wrap" => WhiteSpace::PreWrap,
+            "nowrap" => WhiteSpace::NoWrap,
+            other => {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'whitespace' expects normal, pre, pre_wrap, or nowrap, found {other}"
+                )));
+            }
+        });
+    }
+    if let Some(decoration) = slots.decoration {
+        style.decoration = Some(match tree.resolve(decoration) {
+            "none" => TextDecoration::None,
+            "underline" => TextDecoration::Underline,
+            other => {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'decoration' expects none or underline, found {other}"
+                )));
+            }
+        });
+    }
+    if let Some(size) = slots.size {
+        let size = length_of("size", size)?;
+        style.paint.font_size = Some(size);
+        if slots.line_height.is_none() {
+            style.line_ratio = Some(crate::type_scale::role_line_ratio(text_role));
+        }
+    }
+    if let Some(line_height) = slots.line_height {
+        style.line_ratio = Some(line_ratio_of(line_height, slots.size)?);
+    }
+    Ok(())
+}
+
+fn line_ratio_of(
+    line_height: StyleNumber,
+    size: Option<StyleNumber>,
+) -> Result<f32, GraphemeUiError> {
+    match line_height {
+        StyleNumber::Float(ratio) => {
+            if !ratio.is_finite() || ratio <= 0.0 {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'line_height' expects a ratio > 0, found {ratio}"
+                )));
+            }
+            Ok(ratio as f32)
+        }
+        StyleNumber::Int(pixels) => {
+            if pixels <= 0 {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style property 'line_height' expects px > 0, found {pixels}"
+                )));
+            }
+            let size = size
+                .map(|size| length_of("size", size))
+                .transpose()?
+                .unwrap_or(16.0);
+            Ok(pixels as f32 / size)
+        }
+    }
+}
+
+fn margin_padding(margin: StyleMargin) -> Result<(), GraphemeUiError> {
+    for (name, edge) in [
+        ("top", margin.top),
+        ("right", margin.right),
+        ("bottom", margin.bottom),
+        ("left", margin.left),
+    ] {
+        if let Some(StyleLength::Px(number)) = edge {
+            let _ = length_of(name, number)?;
+        }
+    }
+    Ok(())
+}
+
+fn paint_of(
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    themes: &crate::theme::ThemeBook,
+) -> Result<Paint, GraphemeUiError> {
+    let mut paint = Paint::default();
+    if slots.fill_theme.is_some() || slots.fill.is_some() {
+        paint.fill = Some(paint_color(
+            "fill",
+            tree,
+            slots.fill.as_ref(),
+            slots.fill_theme.as_ref(),
+            themes,
+        )?);
+    }
+    if slots.color_theme.is_some() || slots.color.is_some() {
+        paint.ink = Some(paint_color(
+            "color",
+            tree,
+            slots.color.as_ref(),
+            slots.color_theme.as_ref(),
+            themes,
+        )?);
     }
     if let Some(size) = slots.size {
         paint.font_size = Some(length_of("size", size)?);
@@ -522,14 +1096,35 @@ fn paint_of(tree: &EvalTree, slots: &StyleSlots) -> Result<Paint, GraphemeUiErro
 
 /// Layout inside a state is legal Grapheme. v1 restyles paint only, and a
 /// state that sets none is a projector error.
-fn state_paint(name: &str, tree: &EvalTree, slots: &StyleSlots) -> Result<Paint, GraphemeUiError> {
-    let paint = paint_of(tree, slots)?;
-    if paint.is_empty() {
+fn state_paint(
+    name: &str,
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    themes: &crate::theme::ThemeBook,
+) -> Result<Paint, GraphemeUiError> {
+    let paint = paint_of(tree, slots, themes)?;
+    if paint.is_empty() && !state_has_layout(slots) {
         return Err(GraphemeUiError::Unsupported(format!(
             "style state '{name}' sets no paint"
         )));
     }
     Ok(paint)
+}
+
+fn state_has_layout(slots: &StyleSlots) -> bool {
+    slots.width.is_some()
+        || slots.height.is_some()
+        || slots.gap.is_some()
+        || slots.padding.is_some()
+        || slots.direction.is_some()
+        || slots.wrap.is_some()
+        || slots.position.is_some()
+        || slots.radius.is_some()
+        || slots.border.is_some()
+        || slots.margin.is_some()
+        || slots.font.is_some()
+        || slots.decoration.is_some()
+        || slots.opacity.is_some()
 }
 
 fn size_of(prop: &str, size: StyleSize) -> Result<Size, GraphemeUiError> {
@@ -612,6 +1207,34 @@ fn justify_of(name: &str) -> Result<Justify, GraphemeUiError> {
         "space_evenly" => Ok(Justify::SpaceEvenly),
         _ => Err(GraphemeUiError::Unsupported(format!(
             "style property 'justify' expects start, center, end, space_between, space_around, or space_evenly, found {name}"
+        ))),
+    }
+}
+
+fn paint_color(
+    prop: &str,
+    tree: &EvalTree,
+    color: Option<&AuthoredColor>,
+    theme: Option<&ThemePaint>,
+    themes: &crate::theme::ThemeBook,
+) -> Result<StyleColor, GraphemeUiError> {
+    if let Some(theme) = theme {
+        let name = tree.resolve(theme.theme);
+        let key = tree.resolve(theme.key);
+        let Some(resolved) = themes.color(name, key) else {
+            return Err(GraphemeUiError::Unsupported(format!(
+                "style property '{prop}' references theme '{name}.{key}', which has no color"
+            )));
+        };
+        return Ok(StyleColor::Adaptive {
+            light: resolved.light,
+            dark: resolved.dark,
+        });
+    }
+    match color {
+        Some(color) => color_of(prop, tree, color),
+        None => Err(GraphemeUiError::Unsupported(format!(
+            "style property '{prop}' needs a color"
         ))),
     }
 }

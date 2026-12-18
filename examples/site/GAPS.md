@@ -1,65 +1,46 @@
 # Landing page gap list
 
-`examples/site/landing.gr` is the grapheme-lang.org landing page written with the catalog and syntax that compile today. `scripts/site-build.sh` renders it with `grapheme-ui html`. Nothing in this file is proposed syntax. The compiler's style diagnostic is the property list: `width`, `height`, `min`, `max`, `padding`, `gap`, `align`, `justify`, `fill`, `color`, `size`, `weight`.
+`examples/site/landing.gr` is the grapheme-lang.org landing page in the syntax adopted 2026-12-17 (grapheme PR #72). `scripts/site-build.sh` renders it with `grapheme-ui html`. The compiler records consts (inlined), themes, named styles, `below(px)`, view parameters, and slots. This crate paints them.
 
-`Link`, `CodeBlock`, `Markdown`, `Scroll`, and `Image` paint as real elements (fixed in #43). `HtmlSession` hydrates the counter (fixed in #44). `Link` can wrap children, and `Grid` lays out `fr` columns. Those two are in this file. Ranked by how much of the live site is still missing.
+## What the page can say now
 
-## 1. No breakpoints, no wrap
+- `theme SiteTheme` with a `dark` block. HTML writes `--gr-theme-SiteTheme-*` and overrides tokens that declare `dark` under `prefers-color-scheme: dark`. Native uses the light value or the dark value from the OS appearance.
+- `style NavLink` and `style PrimaryLink`. Inline `style { }` on the same element replaces matching keys.
+- `view LinkList(heading, items)` and `view PageSection(eyebrow = "")` with `slot body`. grapheme-ui copies the callee under the call, substitutes the arguments, and puts the `$fills` child in the `$slot` hole before the session evaluates the tree. The session itself still walks a `$view` in the caller's scope.
+- `below(760) { direction: column }` on the release panel, `below(900) { columns: [1, 1] }` and `below(560) { columns: [1] }` on the footer grid, and `below(1000)` on the refusal row. HTML emits `@media (max-width)`. The native projector reads rndr's `Viewport` (800px when that resource is absent).
+- `position: sticky` and `top: 0` on the nav. Native inserts rndr's `Sticky`.
+- `wrap: true` on the nav and the call-to-action row. Native inserts rndr's `Wrap`.
+- `font`, `size`, `line_height` (a float is a ratio, an int is px), `letter_spacing`, `transform`, `radius`, `border`, `decoration`, `whitespace`, `opacity`, and `margin: { x: auto }`. An omitted `line_height` next to `size` keeps the text role's line-box ratio, so a 40px title does not keep a 28px line box.
+- `Grid` column lists still come from one function. A `below()` `columns` entry replaces the list there.
 
-A `Row` is one non-wrapping flex line. There is no media query and no `flex-wrap`. Lengths are px. `clamp()`, `vw`, and `ch` are not style values. `Grid` takes `columns: [fr...]` and extra children wrap onto the next row, but a `below()` block cannot replace that list yet. The track list is one function in the projectors so the override has somewhere to land.
+## 1. Lengths are still px
 
-Where it hurts:
+There is no `clamp()`, `vw`, or `ch`. Page padding is 32px. The live site uses `clamp(1rem, 4vw, 3rem)`. The headline is 40px, not `clamp(1.75rem, 3vw, 2.5rem)`.
 
-- At 390px the refusal row keeps the headline and the dark panel on one line, so the headline stacks one word wide and the panel is clipped.
-- The hero instrument is a row with a 320px trace. On a phone the trace is cut off and the source column cannot drop below it. The live site stacks that panel under 760px and the refusal under 1000px.
-- The footer is `Grid(columns: [1.4, 1, 1, 1])`, so the brand column is wider than the link columns. It does not collapse to two columns, then one. Link groups are not wrapping inline lists.
-- The nav cannot hide its links behind a Menu button. The link row does not wrap. There is no sticky bar either (no `position`).
-- Page padding is a fixed 32px. The live site uses `clamp(1rem, 4vw, 3rem)`.
+The nav does not hide its links behind a menu button. `wrap: true` lets the row break; it does not remove it.
 
-## 2. Type scale, fonts, and text decoration are not authorable
+## 2. The face is named, not loaded
 
-`Text` roles ship a fixed size and line-height (title 22/28, heading 18/26, reading 14/22, overline 11/14). `style { size }` replaces `font-size` only. A 40px title keeps the 28px line-height and the lines collide, so the headline stays at the theme's 22px. The live headline is `clamp(1.75rem, 3vw, 2.5rem)` with line-height 1.15.
+`font: "IBM Plex Sans"` sets `font-family` and, on native, `TextStyle.family`. The document does not fetch a webfont. rndr 0.9's builtin shaper uses the faces already registered (bitmap, and Inter when that face is installed). A missing family falls back. The `|>` mark asks for the mono const; without the face it is the fallback mono stack in CSS and the builtin face on native.
 
-Also missing, and where it shows:
+## 3. Native is the rndr 0.9 subset
 
-- No `font-family`. The page is the theme's Inter stack. The site is IBM Plex Sans and IBM Plex Mono, loaded from Google Fonts. The `|>` mark cannot pick a mono face except by using the `code` role.
-- No `letter-spacing` and no `text-transform`. Eyebrows are typed as `FAILS CLOSED` because overline will not uppercase them. The site's tracking (`-0.02em` on the headline, `0.06em` on eyebrows) is absent.
-- No `text-decoration`. `Link` is an `<a>`, and the structural sheet underlines `.gr-link`, including the brand link that wraps the mark and the wordmark. The site's buttons and quiet links are not underlined.
-- The `code` role paints a light chip (`background` on `.gr-text-code`). On the dark panel that chip covered the type until `fill: transparent` cleared it. A role and a fill should not have to fight.
+HTML has the full key set. Native degrades where rndr 0.9 has no matching widget:
 
-## 3. No border, radius, or sticky
-
-`style { radius: 2 }` is a compile error. There is no border property.
-
-Where it hurts:
-
-- Section rules are `Divider` (`<hr>`). That is close to the site's `1px solid` rules, and it is a full-width line rather than a border on the section.
-- The nav cannot stick to the top while the page scrolls.
-- Primary actions use `Button`'s 8px radius when they are buttons. The site's buttons are 2px. These CTAs are links, so they do not even get the button chrome.
+- `decoration: none` removes the short-form link underline (`TextSpan`). Underline on a plain `Text` is not a span, so a non-link underline is CSS only.
+- `transform` rewrites the label string (`uppercase`, `lowercase`, `capitalize`). It is not a paint-time transform, so a later reader of the label sees the cased text.
+- `whitespace: pre` keeps the characters. `normal` and `nowrap` collapse whitespace. `pre` and `nowrap` use `TextOverflow::Visible` (one line); `normal` and `pre_wrap` use `Wrap`. A parent that forces a width can still wrap a `pre` line inside the text engine.
+- `margin: { x: auto }` centers with `AlignSelf::Center`. A vertical `auto` margin does not.
+- `letter_spacing` is ems in CSS and points (`em * size`) on `TextStyle`.
+- Interaction states still restyle button paint on native. A `hover` that only changes layout is CSS. The button face still follows `hover`, `pressed`, `focused`, and `disabled`.
+- Breakpoints follow `Viewport`. A headless world with no viewport resource is 800px wide, so `below(900)` applies and `below(760)` does not until something sets the width.
 
 ## 4. The live hero does not run
 
 The counter can hydrate. `examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and invoke `Increment`. `grapheme-ui html` itself still writes a static document: it does not embed the wasm module. Opening that file alone leaves `data-gr-hydrate="pending"`.
 
-The live hero is a different runtime: `grapheme-wasm` compiles `release.gr`, streams the step list, and shows an artifact id, elapsed time, and "run again". A view can print the recorded final state (`{ "service": "checkout", "status": "complete", "step": 3 }`, 15 steps). It cannot execute that program, animate the trace, or defer the policy example until it scrolls into view.
-
-## 5. View parameters and slots are not implemented
-
-`view Param($label: String) on Site` fails to parse (`expected kw_on`). The RFC lists params, slots, and event declarations as not yet implemented. A view cannot take a label, an href list, or a child.
-
-Where it hurts: the same `Link` style block is repeated for the nav and for each footer column. `for $item in $learn` removes the per-link boilerplate, and naming `nav: SiteNav` inside `LandingView` works (views on the same store compose). What does not work is one `LinkList` used four times, or a `LiveRun` that takes a snippet and a stacked/side-by-side flag. Those are the two components the Svelte page actually factors (`SiteNav` is parameterized with `compact`; `LiveRun` takes `snippet`, `file`, `autorun`, `stack`).
-
-## 6. Smaller, still visible
-
-- No `white-space`. A multiline `Text` collapses to spaces, so the final state is one wrapped line instead of a pretty-printed block.
-- No `opacity`. The footer fine print is a lighter hex (`#6d8274`) rather than 80% ink.
-- No external-link glyph. The site draws one with a CSS mask on `.ext`.
-- No custom theme. Paper `#f5f2ea` and ink `#1f3528` are repeated on every node. `prefers-color-scheme` still recolors anything that used a theme role; this page avoids that by using hex, so it stays on the light paper the site uses.
-- No `margin`. The 1216px column is centered with `align: center` and `max: { width: 1216 }`, which is close and is not the same as `margin: 0 auto` on a max-width wrapper.
-- `for` keys become path segments (`$for/Docs/0`). A label with a slash would be a bad identity. Href keys were worse: the `/` in `https://` was percent-encoded into the key.
+The live hero compiles `release.gr`, streams the step list, and shows an artifact id. The view prints the recorded final state in a `whitespace: pre` block. It does not execute that program.
 
 ## What did carry
 
-Section order, the paper and ink colors, the dark instrument panels, the recorded final state and the refusal message, the footer headings, and the counter. `Column`, `Row`, `Grid`, `Stack`, `Divider`, `Text` roles, `Button`, `Link` (short form and the brand, which is one hit target), `CodeBlock`, `Markdown`, `Scroll`, `style` (including hex, hover, hug, fill, and max width), view references, `for`, interpolation, multiline strings, `derive`, and `expose` all compiled. Hydration can drive `Increment`. The build script passes the live title, description, canonical URL, language, and Open Graph tags.
-
-Desktop shows the links and the program. The footer brand column is `1.4fr`. Mobile does not reflow, so it is further away.
+Section order, paper and ink (now theme tokens, with a dark override), the instrument panels, the recorded final state and the refusal, the footer grid, and the counter. Consts, the theme, named styles, `LinkList`, `PageSection`, sticky nav, wrapping rows, and the three breakpoints are in the source. Hydration can drive `Increment`. The build script passes the title, description, canonical URL, language, and Open Graph tags.

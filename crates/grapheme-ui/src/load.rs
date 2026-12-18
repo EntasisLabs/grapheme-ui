@@ -94,8 +94,7 @@ pub fn load_str(
         .element_catalog(&catalog)
         .map_err(|err| LoadError::one(from_sdk(&err, path)))?
         .build();
-    let mut session = engine
-        .store_session(source)
+    let (mut session, _) = crate::program::open_session(&engine, source)
         .map_err(|err| LoadError::one(from_sdk(&err, path)))?;
     session.set_export_ir(false);
     let snapshot = session

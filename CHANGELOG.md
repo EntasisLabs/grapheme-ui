@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Depends on grapheme git `ec4503b` (the [grapheme#72](https://github.com/EntasisLabs/grapheme/pull/72) merge) and rndr 0.9.0 from crates.io. grapheme 0.13.0 is not published yet.
+
 ### Added
+
+- **Adopted UI syntax.** Consts, `theme` tokens (light value plus optional `dark`), named `style` blocks, `below(px)`, view parameters, and slots render in HTML and in the native projector. A theme colour is a CSS custom property, overridden under `prefers-color-scheme: dark`; native resolves the same token against the OS appearance. `below(px)` is `@media (max-width)` in HTML, including a `grid-template-columns` replacement, and a viewport-width choice in rndr. New style keys (`font`, `line_height`, `letter_spacing`, `transform`, `radius`, `border`, `decoration`, `whitespace`, `opacity`, `margin`, `position: sticky`, `wrap`, `direction`) map to CSS. When `size` is set and `line_height` is omitted, the line box keeps the role's ratio. rndr 0.9 paints sticky, wrap, radius, border, opacity, and font metrics; a custom family is requested and falls back when the face is not registered. `examples/site/landing.gr` is the canonical page for this syntax. The grapheme crates are a git dependency until 0.13.0 is on crates.io.
 
 - **`Link` children.** `Link` in `grapheme-ui/v2` has `children: true`. `Link(label:, href:)` is unchanged: the label is the text. With children, HTML writes one `<a>` around them and puts `label` on `aria-label`. The native projector keeps `OpenUrl` on the link, so a press anywhere in the child subtree opens the same `http` / `https` / `mailto` href. `examples/site/landing.gr` wraps the SiteNav mark and wordmark in one link.
 - **`Grid`.** `Grid(columns: [1.4, 1, 1, 1])` is a catalog element. `columns` is a list of `fr` weights (`{ "list": "Float" }`). HTML sets `grid-template-columns` and still applies `gap`, `padding`, and `width`. The native projector uses rndr's `Grid` with `Track::Fr` and wraps extra children onto the next row. A missing, empty, or non-positive list warns and lays out one `1fr` column. Both projectors read the weights from one function, so a later `below()` override can replace the list there. `examples/site/landing.gr` uses it for the footer. Responsive `below()` blocks are not implemented.
