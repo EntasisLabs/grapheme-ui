@@ -10,13 +10,14 @@ description = "Grapheme counter in a browser canvas"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-# rndr's WebGPU canvas runner. Host tests leave this off, so they stay headless.
+# rndr's canvas runner, including the WebGL2 fallback. Host tests leave this
+# off, so they stay headless.
 web = ["dep:rndr_render"]
 
 [dependencies]
 grapheme-ui = { workspace = true }
 rndr_core = { workspace = true }
-rndr_render = { workspace = true, optional = true, default-features = false, features = ["parley"] }
+rndr_render = { workspace = true, optional = true, default-features = false, features = ["parley", "webgl"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.130"
