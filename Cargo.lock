@@ -585,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "counter"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "counter-desktop"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "counter-web"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "console_error_panic_hook",
  "grapheme-ui",
@@ -757,7 +757,7 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "embed"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -1109,8 +1109,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-artifact"
-version = "0.6.0"
-source = "git+https://github.com/EntasisLabs/grapheme.git?rev=ec4503b24c105761e56762a5b6a6878103bf7a1e#ec4503b24c105761e56762a5b6a6878103bf7a1e"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a25fce6240180d9afa3ed7a318b659a392bf624645456374e390aa26504cc8f2"
 dependencies = [
  "hex",
  "serde",
@@ -1121,8 +1122,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-compiler"
-version = "0.12.0"
-source = "git+https://github.com/EntasisLabs/grapheme.git?rev=ec4503b24c105761e56762a5b6a6878103bf7a1e#ec4503b24c105761e56762a5b6a6878103bf7a1e"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b866e84461090e247650816539959e03448bb5bdee77948b760dfe72299abbe5"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1135,8 +1137,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-runtime"
-version = "0.12.1"
-source = "git+https://github.com/EntasisLabs/grapheme.git?rev=ec4503b24c105761e56762a5b6a6878103bf7a1e#ec4503b24c105761e56762a5b6a6878103bf7a1e"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9387a27909d4b42aa16dd5a2d9a7e5b577af3a8347baa0c1b71433745366c39b"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1149,8 +1152,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-sdk"
-version = "0.12.0"
-source = "git+https://github.com/EntasisLabs/grapheme.git?rev=ec4503b24c105761e56762a5b6a6878103bf7a1e#ec4503b24c105761e56762a5b6a6878103bf7a1e"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6de7c3b60c5edbea981b9280007708ad24425a3c6c86eae733475157ea39f00"
 dependencies = [
  "grapheme-artifact",
  "grapheme-compiler",
@@ -1165,20 +1169,22 @@ dependencies = [
 
 [[package]]
 name = "grapheme-signatures"
-version = "0.12.0"
-source = "git+https://github.com/EntasisLabs/grapheme.git?rev=ec4503b24c105761e56762a5b6a6878103bf7a1e#ec4503b24c105761e56762a5b6a6878103bf7a1e"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2735c205109948890c417349de48062be90ffdd4c719e41ba03acc7ac591091"
 
 [[package]]
 name = "grapheme-stdlib"
-version = "0.12.0"
-source = "git+https://github.com/EntasisLabs/grapheme.git?rev=ec4503b24c105761e56762a5b6a6878103bf7a1e#ec4503b24c105761e56762a5b6a6878103bf7a1e"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7a805beb4586cd10129ce4ecf64713d9e6fcb4baa417e6eafaeb364e23552f5"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "grapheme-ui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "grapheme-artifact",
  "grapheme-runtime",
@@ -1200,14 +1206,14 @@ dependencies = [
 
 [[package]]
 name = "grapheme-ui-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "grapheme-ui",
 ]
 
 [[package]]
 name = "guest-panel"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "grapheme-ui",
  "rndr_core",
@@ -1281,7 +1287,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hydrate-web"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "console_error_panic_hook",
  "grapheme-ui",
