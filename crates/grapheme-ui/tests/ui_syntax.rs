@@ -168,6 +168,25 @@ fn themes_breakpoints_slots_named_styles_and_line_height() {
         html.contains("font-family: \"IBM Plex Sans\""),
         "const FONT is inlined into font"
     );
+    assert!(
+        css.contains(":where(a).gr-link {"),
+        "the default link rule drops element specificity\n{css}"
+    );
+    assert!(
+        !css.contains("a.gr-link {"),
+        "element+class must not beat [data-gr-key]"
+    );
+    let default_at = css.find(":where(a).gr-link").unwrap();
+    let authored_at = css.find("text-decoration: none").unwrap();
+    assert!(default_at < authored_at);
+    assert!(
+        css.contains(".gr-markdown :not(pre) > code {"),
+        "inline code in markdown keeps the chip"
+    );
+    assert!(
+        !css.contains(".gr-text-code {\n  background:"),
+        "role code is monospace without the chip\n{css}"
+    );
 }
 
 fn format_num(number: f64) -> String {

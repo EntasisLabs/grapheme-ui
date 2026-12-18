@@ -138,6 +138,7 @@ usage:
       [--title TEXT] [--description TEXT] [--canonical URL] [--lang LANG]
       [--og-title TEXT] [--og-description TEXT] [--og-image URL]
       [--og-url URL] [--og-type TYPE] [--site-name TEXT]
+      [--head LINK]
 
 `run` and `dev` compile the file and open its UI glyph in a window titled
 with the glyph name. With no --glyph, the file must contain exactly one.
@@ -158,7 +159,9 @@ input path with a .html extension. `--stdout` prints the document instead.
 `--title` defaults to the glyph name. Description, canonical URL, and
 Open Graph tags are omitted until the matching flag is set, except
 og:title (the title), og:type (website), and og:url when a canonical URL
-is set."
+is set. `--head` is repeatable. Each value is one `<link>` element written
+into `<head>` before the stylesheet (a font stylesheet or a preconnect).
+`font` in a style block only names a family; this flag is what loads it."
         .to_string()
 }
 
@@ -296,6 +299,10 @@ fn parse_html_args(args: &[String]) -> Result<HtmlArgs, CliError> {
                 meta.site_name = Some(value("--site-name")?);
                 index += 2;
             }
+            "--head" => {
+                meta.head.push(value("--head")?);
+                index += 2;
+            }
             other if other.starts_with('-') => {
                 return Err(CliError::Usage(format!(
                     "unknown flag '{other}'\n{}",
@@ -422,6 +429,49 @@ mod tests {
         assert!(html.contains("Increment"));
         assert!(html.contains("https://grapheme-lang.org/counter"));
         assert!(html.contains("data-gr-key=\"CounterView/actions/increment\""));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "html")]
+    #[test]
+    fn html_command_writes_a_font_stylesheet_link() {
+        let dir = std::env::temp_dir().join(format!("grapheme-ui-head-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("counter.html");
+        let src =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/counter/counter.gr");
+        let href =
+            "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap";
+        render_html(&[
+            src.display().to_string(),
+            "--out".into(),
+            out.display().to_string(),
+            "--head".into(),
+            "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>".into(),
+            "--head".into(),
+            format!("<link rel=\"stylesheet\" href=\"{href}\">"),
+        ])
+        .unwrap();
+        let html = std::fs::read_to_string(&out).unwrap();
+        let head = html.find("<head>").unwrap();
+        let style = html.find("<style>").unwrap();
+        let links = &html[head..style];
+        assert!(
+            links.contains(
+                "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>"
+            ),
+            "{links}"
+        );
+        assert!(links.contains("IBM+Plex+Sans:wght@400;500;600"), "{links}");
+        assert!(links.contains("&amp;display=swap"), "{links}");
+        let rejected = render_html(&[
+            src.display().to_string(),
+            "--stdout".into(),
+            "--head".into(),
+            "<script src=\"https://example.com/a.js\"></script>".into(),
+        ]);
+        assert!(rejected.is_err(), "a script is not a head link");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

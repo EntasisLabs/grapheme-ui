@@ -23,7 +23,7 @@ fn meta() -> PageMeta {
 }
 
 #[test]
-fn landing_page_renders_with_meta_and_an_exposed_counter() {
+fn landing_page_renders_the_production_sections() {
     let page = render_path(&landing(), Some("LandingApp"), &meta()).expect("landing.gr renders");
     let html = &page.html;
     assert!(html.contains("data-gr-glyph=\"LandingApp\""), "{html}");
@@ -32,10 +32,13 @@ fn landing_page_renders_with_meta_and_an_exposed_counter() {
         html.contains("A typed workflow language with capability-gated side effects."),
         "headline text"
     );
-    assert!(html.contains("Count: 0 (doubled: 0)"), "counter label");
     assert!(
-        html.contains("data-gr-target-click=\"Increment\""),
-        "Increment is bound for a runtime"
+        !html.contains("A counter the wasm runtime can drive."),
+        "the counter demo is not on the production landing page"
+    );
+    assert!(
+        !html.contains("data-gr-target-click=\"Increment\""),
+        "Increment is not on this page"
     );
     assert!(html.contains("data-gr-element=\"Link\""), "nav uses Link");
     assert!(
@@ -76,4 +79,22 @@ fn landing_page_renders_with_meta_and_an_exposed_counter() {
     assert!(html.contains("og:site_name"));
     assert!(html.contains("lang=\"en\""));
     assert_eq!(page.glyph.as_deref(), Some("LandingApp"));
+    let css_default = html.find(":where(a).gr-link").expect("default link rule");
+    let css_authored = html
+        .find("text-decoration: none")
+        .expect("authored links clear the underline");
+    assert!(
+        css_default < css_authored,
+        "the default link rule must come before authored rules"
+    );
+}
+
+#[test]
+fn site_build_loads_ibm_plex() {
+    let script = include_str!("../../../scripts/site-build.sh");
+    assert!(script.contains("fonts.googleapis.com"));
+    assert!(script.contains("fonts.gstatic.com"));
+    assert!(script.contains("IBM+Plex+Sans:wght@400;500;600"));
+    assert!(script.contains("IBM+Plex+Mono:wght@400;500"));
+    assert!(script.contains("--head"));
 }

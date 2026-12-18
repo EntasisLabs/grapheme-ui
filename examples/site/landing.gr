@@ -59,9 +59,6 @@ style PrimaryLink {
 }
 
 state Site {
-  count: Int = 0
-  derive double: Int = $count * 2
-
   nav: [LinkItem] = [
     { label: "Docs", href: "https://grapheme-lang.org/docs/why-grapheme" },
     { label: "Tutorials", href: "https://grapheme-lang.org/docs/tutorials" },
@@ -87,8 +84,10 @@ state Site {
   ]
 }
 
-mutation Increment on Site {
-  apply { count: $count + 1 }
+// The compiler rejects a program with no query or mutation. This page does
+// not run one; the landing view never calls Keep.
+mutation Keep on Site {
+  apply { nav: $nav }
 }
 
 view LinkList(heading: String, items: [LinkItem]) {
@@ -322,39 +321,6 @@ view NextStep on Site {
   }
 }
 
-view CounterDemo on Site {
-  section: Column {
-    style { width: fill, align: stretch, padding: { bottom: 64 }, gap: 14 }
-    rule: Divider
-    eyebrow: Text(content: "On this page", role: "overline") {
-      style { color: SiteTheme.ink_muted, letter_spacing: 0.06, transform: uppercase }
-    }
-    heading: Text(content: "A counter the wasm runtime can drive.", role: "heading") {
-      style { font: FONT_SANS, color: SiteTheme.ink, max: { width: 640 } }
-    }
-    note: Text(content: "Increment is exposed. The document paints the count and the action id. A runtime that attaches to data-gr-key can invoke it; this static page does not run the click.", role: "reading") {
-      style { size: 16, color: SiteTheme.ink_muted, max: { width: 680 } }
-    }
-    row: Row {
-      style { gap: 16, align: center, wrap: true }
-      value: Text(content: "Count: {$count} (doubled: {$double})", role: "label") {
-        style { font: FONT_SANS, size: 16, color: SiteTheme.ink }
-      }
-      increment: Button(label: "Increment", variant: "primary") {
-        on click: Increment
-        style {
-          padding: { x: 18, y: 11 }
-          radius: 2
-          fill: SiteTheme.ink
-          color: SiteTheme.on_ink
-          hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_ink }
-          pressed { fill: SiteTheme.hover_fill }
-        }
-      }
-    }
-  }
-}
-
 view SiteFoot on Site {
   foot: Column {
     style { width: fill, align: stretch, fill: SiteTheme.paper, padding: { top: 8, bottom: 32 }, gap: 28 }
@@ -405,7 +371,6 @@ view LandingView on Site {
         release: ReleaseRun
         refusal: Refusal
         next: NextStep
-        counter: CounterDemo
       }
       foot: SiteFoot
     }
@@ -413,6 +378,5 @@ view LandingView on Site {
 }
 
 glyph LandingApp on Site theme SiteTheme {
-  expose Increment
   LandingView
 }

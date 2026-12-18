@@ -219,7 +219,9 @@ body {
   flex: 1 1 auto;
 }
 .gr-root > .gr-scroll { max-height: 100vh; }
-a.gr-link { color: var(--gr-link); text-decoration: underline; }
+/* Class specificity only. :where(a) drops the element, so this still beats the
+   user-agent `a` rule, and a later [data-gr-key] rule wins on the same property. */
+:where(a).gr-link { color: var(--gr-link); text-decoration: underline; }
 a.gr-link-rich {
   display: inline-flex;
   flex-direction: column;
@@ -284,11 +286,7 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
 .gr-tok-comment { color: var(--gr-code-comment); }
 .gr-tok-meta { color: var(--gr-code-meta); }
 .gr-tok-deleted { color: var(--gr-code-deleted); }
-.gr-text-code {
-  background: var(--gr-code-fill);
-  padding: 0.1em 0.35em;
-  border-radius: 4px;
-}
+/* Role `code` is the mono face. The chip is inline code in markdown prose. */
 .gr-button {
   display: inline-flex;
   align-items: center;
@@ -443,7 +441,12 @@ div.gr-divider::before, div.gr-divider::after {
 }
 "#;
 
-pub(crate) fn document(meta: &PageMeta, glyph: Option<&str>, body: &str, rules: &str) -> String {
+pub(crate) fn document(
+    meta: &PageMeta,
+    glyph: Option<&str>,
+    body: &str,
+    rules: &str,
+) -> Result<String, super::HtmlError> {
     let title = resolved_title(meta, glyph);
     let lang = meta
         .lang
@@ -504,6 +507,7 @@ pub(crate) fn document(meta: &PageMeta, glyph: Option<&str>, body: &str, rules: 
     if let Some(site) = meta.site_name.as_deref().filter(|text| !text.is_empty()) {
         meta_property(&mut html, "og:site_name", site);
     }
+    html.push_str(&head_elements(&meta.head)?);
     html.push_str("    <style>\n");
     html.push_str(&stylesheet(rules));
     html.push_str("    </style>\n  </head>\n  <body>\n");
@@ -516,7 +520,212 @@ pub(crate) fn document(meta: &PageMeta, glyph: Option<&str>, body: &str, rules: 
     html.push('>');
     html.push_str(body);
     html.push_str("\n    </div>\n  </body>\n</html>\n");
-    html
+    Ok(html)
+}
+
+/// `<link>` elements for [`PageMeta::head`], one per line, indented for `<head>`.
+fn head_elements(entries: &[String]) -> Result<String, super::HtmlError> {
+    let mut out = String::new();
+    for entry in entries {
+        out.push_str("    ");
+        out.push_str(&normalize_head_link(entry)?);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn normalize_head_link(raw: &str) -> Result<String, super::HtmlError> {
+    let text = raw.trim();
+    let Some(rest) = strip_link_open(text) else {
+        return Err(super::HtmlError::render(
+            "head entry must be one <link> element",
+        ));
+    };
+    let (attrs, close) = parse_link_attrs(rest)?;
+    let close = close.trim();
+    if close != ">" && close != "/>" {
+        return Err(super::HtmlError::render(
+            "head entry must be one <link> element",
+        ));
+    }
+    emit_link(&attrs)
+}
+
+fn strip_link_open(text: &str) -> Option<&str> {
+    if text.len() < 5 || !text[..5].eq_ignore_ascii_case("<link") {
+        return None;
+    }
+    let rest = &text[5..];
+    match rest.chars().next() {
+        Some(ch) if ch.is_ascii_whitespace() || ch == '>' || ch == '/' => Some(rest),
+        _ => None,
+    }
+}
+
+struct LinkAttr {
+    name: String,
+    value: Option<String>,
+}
+
+fn parse_link_attrs(mut input: &str) -> Result<(Vec<LinkAttr>, &str), super::HtmlError> {
+    let mut attrs = Vec::new();
+    loop {
+        input = input.trim_start();
+        if input.is_empty() {
+            return Err(super::HtmlError::render("head <link> is missing '>'"));
+        }
+        if input.starts_with('>') || input.starts_with("/>") {
+            return Ok((attrs, input));
+        }
+        let (name, after_name) = take_attr_name(input)
+            .ok_or_else(|| super::HtmlError::render("head <link> has an invalid attribute name"))?;
+        let name = name.to_ascii_lowercase();
+        let after_name_trimmed = after_name.trim_start();
+        if let Some(rest) = after_name_trimmed.strip_prefix('=') {
+            let rest = rest.trim_start();
+            let Some(rest) = rest.strip_prefix('"') else {
+                return Err(super::HtmlError::render(
+                    "head <link> attribute values must be double-quoted",
+                ));
+            };
+            let Some(end) = rest.find('"') else {
+                return Err(super::HtmlError::render(
+                    "head <link> attribute value is missing its closing quote",
+                ));
+            };
+            let value = &rest[..end];
+            if value
+                .chars()
+                .any(|ch| matches!(ch, '<' | '>' | '\n' | '\r' | '\u{0000}'))
+            {
+                return Err(super::HtmlError::render(
+                    "head <link> attribute value contains a forbidden character",
+                ));
+            }
+            attrs.push(LinkAttr {
+                name,
+                value: Some(value.to_string()),
+            });
+            input = &rest[end + 1..];
+        } else {
+            attrs.push(LinkAttr { name, value: None });
+            input = after_name_trimmed;
+        }
+    }
+}
+
+fn take_attr_name(input: &str) -> Option<(&str, &str)> {
+    let mut chars = input.chars();
+    let first = chars.next()?;
+    if !first.is_ascii_alphabetic() {
+        return None;
+    }
+    let mut len = first.len_utf8();
+    for ch in chars {
+        if ch.is_ascii_alphanumeric() || ch == '-' {
+            len += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    Some((&input[..len], &input[len..]))
+}
+
+fn emit_link(attrs: &[LinkAttr]) -> Result<String, super::HtmlError> {
+    const NAMES: &[&str] = &[
+        "rel",
+        "href",
+        "crossorigin",
+        "as",
+        "type",
+        "media",
+        "referrerpolicy",
+    ];
+    const RELS: &[&str] = &["stylesheet", "preconnect", "preload", "dns-prefetch"];
+    {
+        let mut seen = Vec::new();
+        for attr in attrs {
+            if !NAMES.contains(&attr.name.as_str()) {
+                return Err(super::HtmlError::render(format!(
+                    "head <link> attribute '{}' is not allowed",
+                    attr.name
+                )));
+            }
+            if seen.contains(&attr.name.as_str()) {
+                return Err(super::HtmlError::render(format!(
+                    "head <link> attribute '{}' is repeated",
+                    attr.name
+                )));
+            }
+            seen.push(attr.name.as_str());
+        }
+    }
+    let rel = attr_value(attrs, "rel").ok_or_else(|| {
+        super::HtmlError::render("head <link> requires rel=\"stylesheet\", \"preconnect\", \"preload\", or \"dns-prefetch\"")
+    })?;
+    let rel = rel.to_ascii_lowercase();
+    if !RELS.contains(&rel.as_str()) {
+        return Err(super::HtmlError::render(format!(
+            "head <link> rel must be stylesheet, preconnect, preload, or dns-prefetch, found {rel}"
+        )));
+    }
+    let href = attr_value(attrs, "href")
+        .ok_or_else(|| super::HtmlError::render("head <link> requires an http(s) href"))?;
+    if !is_http_url(href) {
+        return Err(super::HtmlError::render(
+            "head <link> href must be an http(s) URL",
+        ));
+    }
+    if let Some(cross) = attrs.iter().find(|attr| attr.name == "crossorigin")
+        && let Some(value) = &cross.value
+    {
+        let value = value.to_ascii_lowercase();
+        if !matches!(value.as_str(), "" | "anonymous" | "use-credentials") {
+            return Err(super::HtmlError::render(
+                "head <link> crossorigin must be anonymous or use-credentials",
+            ));
+        }
+    }
+    let mut out = String::from("<link");
+    for attr in attrs {
+        out.push(' ');
+        if attr.name == "rel" {
+            out.push_str("rel=\"");
+            out.push_str(&rel);
+            out.push('"');
+            continue;
+        }
+        out.push_str(&attr.name);
+        if let Some(value) = &attr.value {
+            out.push_str("=\"");
+            out.push_str(&escape_attr(value));
+            out.push('"');
+        }
+    }
+    out.push('>');
+    Ok(out)
+}
+
+fn attr_value<'a>(attrs: &'a [LinkAttr], name: &str) -> Option<&'a str> {
+    attrs
+        .iter()
+        .find(|attr| attr.name == name)
+        .and_then(|attr| attr.value.as_deref())
+}
+
+fn is_http_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let rest = if let Some(rest) = lower.strip_prefix("https://") {
+        rest
+    } else if let Some(rest) = lower.strip_prefix("http://") {
+        rest
+    } else {
+        return false;
+    };
+    !rest.is_empty()
+        && !url
+            .chars()
+            .any(|ch| ch.is_whitespace() || matches!(ch, '\\' | '"' | '\'' | '<' | '>'))
 }
 
 fn resolved_title(meta: &PageMeta, glyph: Option<&str>) -> String {
@@ -732,4 +941,40 @@ fn css_color(color: Color) -> String {
 
 fn channel(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn google_font_links_are_normalized() {
+        let sheet = normalize_head_link(
+            r#"<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">"#,
+        )
+        .unwrap();
+        assert!(sheet.starts_with("<link href=\"https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap\" rel=\"stylesheet\">"), "{sheet}");
+        let preconnect = normalize_head_link(
+            r#"<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            preconnect,
+            "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>"
+        );
+    }
+
+    #[test]
+    fn a_script_is_not_a_head_link() {
+        let err =
+            normalize_head_link(r#"<script src="https://example.com/a.js"></script>"#).unwrap_err();
+        assert!(err.to_string().contains("<link>"), "{err}");
+    }
+
+    #[test]
+    fn a_javascript_href_is_rejected() {
+        let err = normalize_head_link(r#"<link rel="stylesheet" href="javascript:alert(1)">"#)
+            .unwrap_err();
+        assert!(err.to_string().contains("http(s)"), "{err}");
+    }
 }

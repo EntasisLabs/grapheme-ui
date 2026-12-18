@@ -19,9 +19,9 @@ There is no `clamp()`, `vw`, or `ch`. Page padding is 32px. The live site uses `
 
 The nav does not hide its links behind a menu button. `wrap: true` lets the row break; it does not remove it.
 
-## 2. The face is named, not loaded
+## 2. The face is named in the page and loaded by the site build
 
-`font: "IBM Plex Sans"` sets `font-family` and, on native, `TextStyle.family`. The document does not fetch a webfont. rndr 0.9's builtin shaper uses the faces already registered (bitmap, and Inter when that face is installed). A missing family falls back. The `|>` mark asks for the mono const; without the face it is the fallback mono stack in CSS and the builtin face on native.
+`font: "IBM Plex Sans"` sets `font-family` and, on native, `TextStyle.family`. It does not fetch a file. `scripts/site-build.sh` passes `--head` links that load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts, the same faces grapheme-lang.org requests. Text that does not set `font` still uses the renderer stack (`Inter` for UI, `ui-monospace` for a code block). rndr 0.9's builtin shaper uses the faces already registered (bitmap, and Inter when that face is installed). A missing family falls back. The `|>` mark asks for the mono const; on native, without the face, it is the builtin face.
 
 ## 3. Native is the rndr 0.9 subset
 
@@ -37,10 +37,10 @@ HTML has the full key set. Native degrades where rndr 0.9 has no matching widget
 
 ## 4. The live hero does not run
 
-The counter can hydrate. `examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and invoke `Increment`. `grapheme-ui html` itself still writes a static document: it does not embed the wasm module. Opening that file alone leaves `data-gr-hydrate="pending"`.
+`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and invoke `Increment` on the counter example. `grapheme-ui html` itself still writes a static document: it does not embed the wasm module. Opening that file alone leaves `data-gr-hydrate="pending"`. The landing page does not include that counter.
 
 The live hero compiles `release.gr`, streams the step list, and shows an artifact id. The view prints the recorded final state in a `whitespace: pre` block. It does not execute that program.
 
 ## What did carry
 
-Section order, paper and ink (now theme tokens, with a dark override), the instrument panels, the recorded final state and the refusal, the footer grid, and the counter. Consts, the theme, named styles, `LinkList`, `PageSection`, sticky nav, wrapping rows, and the three breakpoints are in the source. Hydration can drive `Increment`. The build script passes the title, description, canonical URL, language, and Open Graph tags.
+Section order, paper and ink (now theme tokens, with a dark override), the instrument panels, the recorded final state and the refusal, and the footer grid. Consts, the theme, named styles, `LinkList`, `PageSection`, sticky nav, wrapping rows, and the three breakpoints are in the source. The build script passes the title, description, canonical URL, language, Open Graph tags, and the IBM Plex `<link>` elements.

@@ -233,7 +233,9 @@ body {
   flex: 1 1 auto;
 }
 .gr-root > .gr-scroll { max-height: 100vh; }
-a.gr-link { color: var(--gr-link); text-decoration: underline; }
+/* Class specificity only. :where(a) drops the element, so this still beats the
+   user-agent `a` rule, and a later [data-gr-key] rule wins on the same property. */
+:where(a).gr-link { color: var(--gr-link); text-decoration: underline; }
 a.gr-link-rich {
   display: inline-flex;
   flex-direction: column;
@@ -298,11 +300,7 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
 .gr-tok-comment { color: var(--gr-code-comment); }
 .gr-tok-meta { color: var(--gr-code-meta); }
 .gr-tok-deleted { color: var(--gr-code-deleted); }
-.gr-text-code {
-  background: var(--gr-code-fill);
-  padding: 0.1em 0.35em;
-  border-radius: 4px;
-}
+/* Role `code` is the mono face. The chip is inline code in markdown prose. */
 .gr-button {
   display: inline-flex;
   align-items: center;
