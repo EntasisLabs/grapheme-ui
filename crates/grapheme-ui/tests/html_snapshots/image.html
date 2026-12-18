@@ -11,6 +11,7 @@
     <style>
 :root {
   color-scheme: light dark;
+  --gr-ext-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9 9 3M4.5 3H9v4.5'/%3E%3C/svg%3E");
   --gr-bg: #f4f5f7;
   --gr-text: #24272e;
   --gr-text-secondary: #60616a;
@@ -48,9 +49,9 @@
   --gr-danger-text: #91252d;
   --gr-danger-fill: #ffedef;
   --gr-danger-stroke: #b33540;
-  --gr-font-ui: Inter, system-ui, sans-serif;
-  --gr-font-reading: Inter, system-ui, sans-serif;
-  --gr-font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --gr-font-ui: "IBM Plex Sans", Inter, system-ui, sans-serif;
+  --gr-font-reading: "IBM Plex Sans", Inter, system-ui, sans-serif;
+  --gr-font-code: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --gr-code-block: #292b36;
   --gr-code-text: #dbe3ed;
   --gr-code-keyword: #8c9ef2;
@@ -234,8 +235,29 @@ body {
 }
 .gr-root > .gr-scroll { max-height: 100vh; }
 /* Class specificity only. :where(a) drops the element, so this still beats the
-   user-agent `a` rule, and a later [data-gr-key] rule wins on the same property. */
-:where(a).gr-link { color: var(--gr-link); text-decoration: underline; }
+   user-agent `a` rule, and a later [data-gr-key] rule wins on the same property.
+   -webkit-text-fill-color follows that color. Under prefers-color-scheme: dark,
+   Chrome otherwise keeps the system link blue on top of an authored color. */
+:where(a).gr-link {
+  color: var(--gr-link);
+  -webkit-text-fill-color: currentColor;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+a.gr-ext::after {
+  content: "";
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-left: 0.28em;
+  vertical-align: 0.08em;
+  background: currentColor;
+  opacity: 0.7;
+  -webkit-mask: var(--gr-ext-icon) center / contain no-repeat;
+  mask: var(--gr-ext-icon) center / contain no-repeat;
+}
 a.gr-link-rich {
   display: inline-flex;
   flex-direction: column;
@@ -288,9 +310,52 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
   font-family: var(--gr-font-code);
   font-size: 13px;
   line-height: 20px;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 2;
   background: var(--gr-code-block);
   color: var(--gr-code-text);
+}
+/* Wrapped continuations hang 2ch past the line's own indent. */
+.gr-ln {
+  display: block;
+  padding-left: calc((var(--gr-in, 0) + 2) * 1ch);
+  text-indent: calc((var(--gr-in, 0) + 2) * -1ch);
+}
+.gr-json-key { color: #cfe0d3; }
+.gr-json-str { color: #f0b48a; }
+.gr-json-num { color: #9ec9f5; }
+.gr-json-lit { color: #e8c38f; }
+@keyframes gr-slide-in {
+  from { transform: translateY(3px); opacity: 0; }
+}
+.gr-trace > .gr-node {
+  animation: gr-slide-in 200ms ease;
+}
+@media (max-width: 600px) {
+  footer.gr-column .gr-grid > .gr-column:first-child {
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(31, 53, 40, 0.14);
+  }
+  footer.gr-column .gr-grid > .gr-column:not(:first-child) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 16px;
+    row-gap: 3px;
+  }
+  footer.gr-column .gr-grid > .gr-column:not(:first-child) > :first-child {
+    flex-basis: 100%;
+  }
+  footer.gr-column .gr-grid > .gr-column:not(:first-child) a {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+}
+@media (max-width: 600px) and (prefers-color-scheme: dark) {
+  footer.gr-column .gr-grid > .gr-column:first-child {
+    border-bottom-color: rgba(236, 232, 223, 0.18);
+  }
 }
 .gr-tok-keyword { color: var(--gr-code-keyword); }
 .gr-tok-type { color: var(--gr-code-type); }
@@ -452,6 +517,7 @@ div.gr-divider::before, div.gr-divider::after {
 @keyframes gr-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .gr-spinner-glyph { animation: none; }
+  .gr-trace > .gr-node { animation: none; }
 }
 
     </style>

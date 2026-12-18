@@ -24,6 +24,7 @@ theme SiteTheme {
   trace_ink: "#ece8df"
   trace_warn: "#e8a07a"
   on_ink: "#f5f2ea"
+  on_hover: "#f5f2ea"
   hover_fill: "#172a1f"
   dark {
     paper: "#141a16"
@@ -55,7 +56,7 @@ style PrimaryLink {
   color: SiteTheme.on_ink
   size: 15
   weight: medium
-  hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_ink }
+  hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_hover }
 }
 
 state Site {
@@ -117,7 +118,7 @@ view PageSection(eyebrow: String = "") {
 }
 
 view SiteNav on Site {
-  bar: Column {
+  header: Column {
     style { width: fill, align: stretch, fill: SiteTheme.paper, position: sticky, top: 0 }
     inner: Row {
       style {
@@ -133,9 +134,22 @@ view SiteNav on Site {
         row: Row {
           style { gap: 9, align: center }
           mark: Stack {
-            style { width: 24, height: 24, fill: SiteTheme.ink, radius: 2 }
+            style {
+              width: 24
+              height: 24
+              fill: SiteTheme.ink
+              radius: 2
+              align: center
+              justify: center
+            }
             sigil: Text(content: "|>", role: "code") {
-              style { font: FONT_MONO, size: 11, weight: semibold, color: SiteTheme.on_ink }
+              style {
+                font: FONT_MONO
+                size: 11
+                weight: semibold
+                color: SiteTheme.on_ink
+                line_height: 1
+              }
             }
           }
           name: Text(content: "grapheme", role: "label") {
@@ -143,7 +157,7 @@ view SiteNav on Site {
           }
         }
       }
-      links: Row {
+      nav: Row {
         style { gap: 24, align: center, wrap: true }
         for item in nav key item.label {
           Link(label: item.label, href: item.href) { style NavLink }
@@ -322,7 +336,7 @@ view NextStep on Site {
 }
 
 view SiteFoot on Site {
-  foot: Column {
+  footer: Column {
     style { width: fill, align: stretch, fill: SiteTheme.paper, padding: { top: 8, bottom: 32 }, gap: 28 }
     rule: Divider
     cols: Grid(columns: [1.4, 1, 1, 1]) {
@@ -331,8 +345,8 @@ view SiteFoot on Site {
         gap: 32
         align: start
         padding: { x: 32 }
-        below(900) { columns: [1, 1] }
-        below(560) { columns: [1] }
+        below(800) { columns: [1, 1] }
+        below(600) { columns: [1] }
       }
       brand: Column {
         style { width: fill, gap: 8, align: stretch }
@@ -358,7 +372,7 @@ view LandingView on Site {
     style { width: fill }
     shell: Column {
       style { width: fill, align: center, fill: SiteTheme.paper }
-      nav: SiteNav
+      header: SiteNav
       main: Column {
         style {
           width: fill
@@ -367,12 +381,12 @@ view LandingView on Site {
           align: stretch
           padding: { x: 32 }
         }
-        hero: Hero
-        release: ReleaseRun
-        refusal: Refusal
-        next: NextStep
+        section_hero: Hero
+        section_release: ReleaseRun
+        section_refusal: Refusal
+        section_next: NextStep
       }
-      foot: SiteFoot
+      footer: SiteFoot
     }
   }
 }

@@ -6,7 +6,7 @@
 //! path or fragment. Anything else is the link label with no anchor.
 
 use super::format::{escape_attr, escape_text};
-use super::paint::{highlight_html, open_code};
+use super::paint::{highlight_lines, open_code};
 use crate::media::{self, Href};
 
 /// `source` as HTML. The string starts with a newline when it is not empty,
@@ -121,7 +121,7 @@ fn write_fence(lines: &[&str], index: usize, fence: &Fence<'_>, out: &mut String
     }
     out.push_str("\n<pre>");
     out.push_str(&open_code(fence.info));
-    out.push_str(&highlight_html(&body, fence.info));
+    out.push_str(&highlight_lines(&body, fence.info));
     out.push_str("</code></pre>");
     next
 }

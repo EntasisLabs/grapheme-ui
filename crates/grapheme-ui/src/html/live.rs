@@ -26,6 +26,7 @@ pub struct HtmlSession {
     snapshot: AppSnapshot,
     catalog: HtmlCatalog,
     themes: ThemeBook,
+    canonical: Option<String>,
     body: String,
     rules: String,
 }
@@ -56,13 +57,18 @@ impl HtmlSession {
     ) -> Result<Self, HtmlError> {
         let mounted = open_session(source, path, glyph).map_err(HtmlError::Load)?;
         let themes = mounted.themes;
-        let (body, rules, _) =
-            emit::render(&mounted.snapshot.tree, options.catalog.clone(), &themes)?;
+        let (body, rules, _) = emit::render(
+            &mounted.snapshot.tree,
+            options.catalog.clone(),
+            &themes,
+            options.meta.canonical.as_deref(),
+        )?;
         Ok(Self {
             session: mounted.session,
             snapshot: mounted.snapshot,
             catalog: options.catalog.clone(),
             themes,
+            canonical: options.meta.canonical.clone(),
             body,
             rules,
         })
@@ -125,8 +131,12 @@ impl HtmlSession {
             .session
             .app_snapshot()
             .map_err(|err| HtmlError::Session(err.to_string()))?;
-        let (body, rules, _) =
-            emit::render(&self.snapshot.tree, self.catalog.clone(), &self.themes)?;
+        let (body, rules, _) = emit::render(
+            &self.snapshot.tree,
+            self.catalog.clone(),
+            &self.themes,
+            self.canonical.as_deref(),
+        )?;
         let patches = diff_fragments(&self.body, &self.rules, &body, &rules)?;
         self.body = body;
         self.rules = rules;

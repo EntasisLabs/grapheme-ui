@@ -296,8 +296,16 @@ fn paint_decls(
     }
     if let Some(theme) = &slots.color_theme {
         decls.push(("color".to_string(), theme_css(theme, tree)));
+        decls.push((
+            "-webkit-text-fill-color".to_string(),
+            "currentColor".to_string(),
+        ));
     } else if let Some(ink) = &slots.color {
         decls.push(("color".to_string(), color_css("color", tree, ink)?));
+        decls.push((
+            "-webkit-text-fill-color".to_string(),
+            "currentColor".to_string(),
+        ));
     }
     if let Some(size) = slots.size {
         let size = length_of("size", size)?;

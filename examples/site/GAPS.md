@@ -7,7 +7,7 @@
 - `theme SiteTheme` with a `dark` block. HTML writes `--gr-theme-SiteTheme-*` and overrides tokens that declare `dark` under `prefers-color-scheme: dark`. Native uses the light value or the dark value from the OS appearance.
 - `style NavLink` and `style PrimaryLink`. Inline `style { }` on the same element replaces matching keys.
 - `view LinkList(heading, items)` and `view PageSection(eyebrow = "")` with `slot body`. grapheme-ui copies the callee under the call, substitutes the arguments, and puts the `$fills` child in the `$slot` hole before the session evaluates the tree. The session itself still walks a `$view` in the caller's scope.
-- `below(760) { direction: column }` on the release panel, `below(900) { columns: [1, 1] }` and `below(560) { columns: [1] }` on the footer grid, and `below(1000)` on the refusal row. HTML emits `@media (max-width)`. The native projector reads rndr's `Viewport` (800px when that resource is absent).
+- `below(760) { direction: column }` on the release panel, `below(800) { columns: [1, 1] }` and `below(600) { columns: [1] }` on the footer grid, and `below(1000)` on the refusal row. HTML emits `@media (max-width)`. At 600px a `footer` lays each link group out inline and draws a divider under the brand column. The native projector reads rndr's `Viewport` (800px when that resource is absent).
 - `position: sticky` and `top: 0` on the nav. Native inserts rndr's `Sticky`.
 - `wrap: true` on the nav and the call-to-action row. Native inserts rndr's `Wrap`.
 - `font`, `size`, `line_height` (a float is a ratio, an int is px), `letter_spacing`, `transform`, `radius`, `border`, `decoration`, `whitespace`, `opacity`, and `margin: { x: auto }`. An omitted `line_height` next to `size` keeps the text role's line-box ratio, so a 40px title does not keep a 28px line box.
@@ -21,7 +21,9 @@ The nav does not hide its links behind a menu button. `wrap: true` lets the row 
 
 ## 2. The face is named in the page and loaded by the site build
 
-`font: "IBM Plex Sans"` sets `font-family` and, on native, `TextStyle.family`. It does not fetch a file. `scripts/site-build.sh` passes `--head` links that load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts, the same faces grapheme-lang.org requests. Text that does not set `font` still uses the renderer stack (`Inter` for UI, `ui-monospace` for a code block). rndr 0.9's builtin shaper uses the faces already registered (bitmap, and Inter when that face is installed). A missing family falls back. The `|>` mark asks for the mono const; on native, without the face, it is the builtin face.
+`font: "IBM Plex Sans"` sets `font-family` and, on native, `TextStyle.family`. It does not fetch a file. `scripts/site-build.sh` passes `--head` links that load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts, the same faces grapheme-lang.org requests. HTML tries those faces first (`IBM Plex Sans`, then Inter; `IBM Plex Mono`, then `ui-monospace`), so text that does not set `font` paints the loaded face. A page that does not load the file still paints Inter. rndr 0.9's builtin shaper uses the faces already registered (bitmap, and Inter when that face is installed). A missing family falls back. The `|>` mark asks for the mono const; on native, without the face, it is the builtin face.
+
+A `Column`, `Row`, `Grid`, `Stack`, or `Scroll` whose key is `header`, `nav`, `main`, `footer`, or `section` is that element. A key `section_<name>` is also a section, because a view call replaces the callee root's key and two sections under one parent cannot both be named `section`. The landing page uses those keys. There is no catalog prop for any other tag.
 
 ## 3. Native is the rndr 0.9 subset
 

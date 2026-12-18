@@ -137,7 +137,12 @@ usage:
   grapheme-ui html <file.gr> [--glyph NAME] [--out FILE | --stdout]
       [--title TEXT] [--description TEXT] [--canonical URL] [--lang LANG]
       [--og-title TEXT] [--og-description TEXT] [--og-image URL]
+      [--og-image-width PX] [--og-image-height PX] [--og-image-alt TEXT]
       [--og-url URL] [--og-type TYPE] [--site-name TEXT]
+      [--twitter-card CARD] [--twitter-title TEXT]
+      [--twitter-description TEXT] [--twitter-image URL]
+      [--theme-color COLOR] [--theme-color-dark COLOR]
+      [--favicon HREF]
       [--head LINK]
 
 `run` and `dev` compile the file and open its UI glyph in a window titled
@@ -159,9 +164,15 @@ input path with a .html extension. `--stdout` prints the document instead.
 `--title` defaults to the glyph name. Description, canonical URL, and
 Open Graph tags are omitted until the matching flag is set, except
 og:title (the title), og:type (website), and og:url when a canonical URL
-is set. `--head` is repeatable. Each value is one `<link>` element written
+is set. `--og-image-width`, `--og-image-height`, and `--og-image-alt` are
+written only when `--og-image` is set. `--twitter-card` is `summary`,
+`summary_large_image`, `app`, or `player`; title, description, and image
+default to the Open Graph values. `--theme-color` and `--theme-color-dark`
+are `#rgb` or `#rrggbb`. `--favicon` is an http(s) URL or a relative path.
+`--head` is repeatable. Each value is one `<link>` element written
 into `<head>` before the stylesheet (a font stylesheet or a preconnect).
-`font` in a style block only names a family; this flag is what loads it."
+`font` in a style block only names a family; this flag is what loads it.
+Text that does not set `font` tries IBM Plex Sans, then Inter."
         .to_string()
 }
 
@@ -217,6 +228,23 @@ fn map_html(err: grapheme_ui::html::HtmlError) -> CliError {
         grapheme_ui::html::HtmlError::Load(err) => CliError::Load(err),
         other => CliError::Message(other.to_string()),
     }
+}
+
+#[cfg(feature = "html")]
+fn parse_px(flag: &str, raw: &str) -> Result<u32, CliError> {
+    let value: u32 = raw.parse().map_err(|_| {
+        CliError::Usage(format!(
+            "{flag} expects a positive pixel count\n{}",
+            usage()
+        ))
+    })?;
+    if value == 0 {
+        return Err(CliError::Usage(format!(
+            "{flag} expects a positive pixel count\n{}",
+            usage()
+        )));
+    }
+    Ok(value)
 }
 
 #[cfg(feature = "html")]
@@ -287,6 +315,20 @@ fn parse_html_args(args: &[String]) -> Result<HtmlArgs, CliError> {
                 meta.og_image = Some(value("--og-image")?);
                 index += 2;
             }
+            "--og-image-width" => {
+                meta.og_image_width =
+                    Some(parse_px("--og-image-width", &value("--og-image-width")?)?);
+                index += 2;
+            }
+            "--og-image-height" => {
+                meta.og_image_height =
+                    Some(parse_px("--og-image-height", &value("--og-image-height")?)?);
+                index += 2;
+            }
+            "--og-image-alt" => {
+                meta.og_image_alt = Some(value("--og-image-alt")?);
+                index += 2;
+            }
             "--og-url" => {
                 meta.og_url = Some(value("--og-url")?);
                 index += 2;
@@ -297,6 +339,34 @@ fn parse_html_args(args: &[String]) -> Result<HtmlArgs, CliError> {
             }
             "--site-name" => {
                 meta.site_name = Some(value("--site-name")?);
+                index += 2;
+            }
+            "--twitter-card" => {
+                meta.twitter_card = Some(value("--twitter-card")?);
+                index += 2;
+            }
+            "--twitter-title" => {
+                meta.twitter_title = Some(value("--twitter-title")?);
+                index += 2;
+            }
+            "--twitter-description" => {
+                meta.twitter_description = Some(value("--twitter-description")?);
+                index += 2;
+            }
+            "--twitter-image" => {
+                meta.twitter_image = Some(value("--twitter-image")?);
+                index += 2;
+            }
+            "--theme-color" => {
+                meta.theme_color = Some(value("--theme-color")?);
+                index += 2;
+            }
+            "--theme-color-dark" => {
+                meta.theme_color_dark = Some(value("--theme-color-dark")?);
+                index += 2;
+            }
+            "--favicon" => {
+                meta.favicon = Some(value("--favicon")?);
                 index += 2;
             }
             "--head" => {
