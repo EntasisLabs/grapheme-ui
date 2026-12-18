@@ -2,16 +2,13 @@
 //!
 //! The host build mounts `CounterApp` and invokes Increment with no window.
 //! The wasm build with `--features web` starts that same app in rndr's canvas
-//! (`<canvas id="rndr">`) when a WebGPU adapter exists. Without one, `start`
-//! returns `CanvasError` and does not call `rndr_render::run`, so a panic
-//! in the renderer cannot take the page down. Static HTML outside the canvas
-//! stays. The page shows a fallback in the canvas container.
-//!
-//! WebGL2 is not used. wgpu's `webgl` feature compiles `wgpu-core` into the
-//! wasm binary and, on wasm, makes GPU resources `!Send` and `!Sync`. rndr's
-//! effect traits require `Sync`, so that feature does not build. `start`
-//! therefore treats a WebGL2 context as still unavailable and does not call
-//! `run`.
+//! (`<canvas id="rndr">`). WebGPU is preferred. When it is missing and a
+//! `webgl2` context can be created, `start` still calls `rndr_render::run`:
+//! this example links rndr's `webgl` feature, and rndr tries WebGL2 after
+//! WebGPU. With neither backend, `start` returns `CanvasError` and does not
+//! call `run`, so a panic in the renderer cannot take the page down. Static
+//! HTML outside the canvas stays. The page shows a fallback in the canvas
+//! container.
 //!
 //! ```text
 //! cargo test -p counter-web
@@ -78,14 +75,13 @@ pub enum CanvasBackend {
 /// The canvas runner did not start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CanvasError {
-    /// No usable graphics backend.
+    /// Neither WebGPU nor a linked WebGL2 fallback is available.
     ///
-    /// `webgl2_present` means a throwaway canvas accepted a `webgl2` context.
-    /// This build still does not call `rndr_render::run`. wgpu's WebGL2
-    /// backend does not build inside rndr: on wasm it makes GPU resources
-    /// `!Send` and `!Sync`, and it compiles `wgpu-core` into the binary.
+    /// `webgl2_present` means a throwaway canvas accepted a `webgl2` context
+    /// and `WEBGL_FALLBACK_LINKED` is false, so `start` did not call
+    /// `rndr_render::run`. The web example sets that flag.
     NoAdapter {
-        /// A `webgl2` context could be created.
+        /// A `webgl2` context could be created, and the fallback is not linked.
         webgl2_present: bool,
     },
 }
@@ -107,14 +103,14 @@ impl std::fmt::Display for CanvasError {
 
 impl std::error::Error for CanvasError {}
 
-/// WebGL2 is not a linked backend. See `CanvasError::NoAdapter`.
-const WEBGL_FALLBACK_LINKED: bool = false;
+/// The web example links rndr's WebGL2 backend (`rndr_render` feature `webgl`).
+const WEBGL_FALLBACK_LINKED: bool = true;
 
 /// Choose a backend from probe results.
 ///
-/// WebGPU wins. WebGL2 is selected only when `WEBGL_FALLBACK_LINKED` is set.
-/// It is not: calling `rndr_render::run` without a WebGPU adapter panics on
-/// rndr 0.9.0, and the WebGL2 backend does not build in rndr.
+/// WebGPU wins. WebGL2 is selected when it is present and
+/// `WEBGL_FALLBACK_LINKED` is set. `rndr_render::run` then tries WebGPU
+/// and, with the `webgl` feature, WebGL2.
 pub fn startup_from_probe(webgpu: bool, webgl2: bool) -> Result<CanvasBackend, CanvasError> {
     if webgpu {
         return Ok(CanvasBackend::WebGpu);
@@ -152,7 +148,8 @@ pub async fn canvas_startup() -> Result<String, wasm_bindgen::JsValue> {
 /// Browser entry. The page calls this after loading the module.
 ///
 /// Returns [`CanvasError`] when no backend is usable and does not call
-/// `rndr_render::run`, so the page's other HTML stays up.
+/// `rndr_render::run`, so the page's other HTML stays up. A WebGL2 context
+/// is a usable backend in this build.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub async fn start() -> Result<(), wasm_bindgen::JsValue> {
@@ -245,15 +242,15 @@ mod tests {
     }
 
     #[test]
-    fn webgl2_is_not_used_until_the_fallback_is_linked() {
-        let err = super::startup_from_probe(false, true).unwrap_err();
+    fn webgl2_is_used_when_webgpu_is_unavailable() {
         assert_eq!(
-            err,
-            super::CanvasError::NoAdapter {
-                webgl2_present: true
-            }
+            super::startup_from_probe(false, true).unwrap(),
+            super::CanvasBackend::WebGl2
         );
-        assert!(err.to_string().contains("WebGL2"));
+        assert_eq!(
+            super::startup_from_probe(true, true).unwrap(),
+            super::CanvasBackend::WebGpu
+        );
         assert_eq!(
             super::startup_from_probe(true, false).unwrap(),
             super::CanvasBackend::WebGpu

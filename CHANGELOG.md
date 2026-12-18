@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Landing page.** `examples/site/landing.gr` no longer includes the counter demo. That section is not on grapheme-lang.org. The live counter stays `examples/hydrate` and `examples/counter`.
+- **WebGL2 fallback in `examples/web`.** rndr crates are 0.9.1. The browser example builds `rndr_render` with the `webgl` feature and calls `run` when WebGPU is missing and a WebGL2 context exists. No adapter at all is still `CanvasError::NoAdapter` and does not enter the runner.
 
 ### Fixed
 
