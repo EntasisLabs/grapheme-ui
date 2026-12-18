@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Footer at 600px.** A `footer` whose grid's later columns are link groups lays those groups out inline, with a divider under the brand column. `examples/site/landing.gr` breaks the footer at 800px and 600px.
 - **Trace rows.** Direct children of a node keyed `trace` use a 200ms slide-in. `prefers-reduced-motion` turns it off.
 - **Landing page.** `examples/site/landing.gr` no longer includes the counter demo. That section is not on grapheme-lang.org. The live counter stays `examples/hydrate` and `examples/counter`. The footer breaks at 800px and 600px, and the page uses `header`, `nav`, `main`, `section`, and `footer`.
+- **WebGL2 fallback in `examples/web`.** rndr crates are 0.9.1. The browser example builds `rndr_render` with the `webgl` feature and calls `run` when WebGPU is missing and a WebGL2 context exists. No adapter at all is still `CanvasError::NoAdapter` and does not enter the runner.
 
 ### Fixed
 
