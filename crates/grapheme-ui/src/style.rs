@@ -334,7 +334,18 @@ fn remember_rest(world: &mut World, entity: Entity, style: &Style) {
     }
 }
 
+fn mentions(style: &Style, prop: fn(&Style) -> bool) -> bool {
+    prop(style) || style.below.iter().any(|item| prop(&item.style))
+}
+
 fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
+    // `style` is the breakpoint that is active now. A widget may already
+    // have placed Radius, Border, or AlignSelf. Only touch those when the
+    // program sets the matching key, including inside `below()`.
+    let full = world
+        .get::<AuthoredStyle>(entity)
+        .map(|authored| authored.0.clone())
+        .unwrap_or_else(|| style.clone());
     if let Some(direction) = style.direction {
         if let Some(layout) = world.get_mut::<Layout>(entity) {
             layout.axis = direction;
@@ -363,27 +374,31 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
                 line_gap: style.gap.unwrap_or(0.0),
             },
         ),
-        Some(false) | None => {
+        Some(false) => {
             if world.has::<Wrap>(entity) {
                 world.remove::<Wrap>(entity);
             }
         }
+        None if mentions(&full, |item| item.wrap.is_some()) && world.has::<Wrap>(entity) => {
+            world.remove::<Wrap>(entity);
+        }
+        None => {}
     }
     match style.sticky_top {
         Some(top) => world.insert(entity, Sticky::top(top)),
-        None => {
-            if world.has::<Sticky>(entity) {
-                world.remove::<Sticky>(entity);
-            }
+        None if mentions(&full, |item| item.sticky_top.is_some())
+            && world.has::<Sticky>(entity) =>
+        {
+            world.remove::<Sticky>(entity);
         }
+        None => {}
     }
     match style.radius {
         Some(radius) => world.insert(entity, Radius(radius)),
-        None => {
-            if world.has::<Radius>(entity) {
-                world.remove::<Radius>(entity);
-            }
+        None if mentions(&full, |item| item.radius.is_some()) && world.has::<Radius>(entity) => {
+            world.remove::<Radius>(entity);
         }
+        None => {}
     }
     match (style.border_width, style.border_color) {
         (Some(width), Some(color)) => {
@@ -396,23 +411,21 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
                 },
             );
         }
-        _ => {
-            if world.has::<Border>(entity) {
-                world.remove::<Border>(entity);
-            }
+        _ if mentions(&full, |item| item.border_width.is_some()) && world.has::<Border>(entity) => {
+            world.remove::<Border>(entity);
         }
+        _ => {}
     }
     match style.opacity {
         Some(opacity) => world.insert(entity, Opacity(opacity)),
-        None => {
-            if world.has::<Opacity>(entity) {
-                world.remove::<Opacity>(entity);
-            }
+        None if mentions(&full, |item| item.opacity.is_some()) && world.has::<Opacity>(entity) => {
+            world.remove::<Opacity>(entity);
         }
+        None => {}
     }
     if style.margin_x_auto {
         world.insert(entity, AlignSelf(Items::Center));
-    } else if world.has::<AlignSelf>(entity) {
+    } else if mentions(&full, |item| item.margin_x_auto) && world.has::<AlignSelf>(entity) {
         world.remove::<AlignSelf>(entity);
     }
     if let Some(decoration) = style.decoration {
@@ -420,7 +433,9 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
             entity,
             LinkUnderline(decoration == TextDecoration::Underline),
         );
-    } else if world.has::<LinkUnderline>(entity) {
+    } else if mentions(&full, |item| item.decoration.is_some())
+        && world.has::<LinkUnderline>(entity)
+    {
         world.remove::<LinkUnderline>(entity);
     }
 }
