@@ -87,6 +87,9 @@ pub struct GraphemeSurface {
     before_job: Option<BeforeJob>,
     /// Vetoes from the latest drain, as `(op, message)`.
     job_denials: Vec<(String, String)>,
+    /// Author themes for the mounted program. The native projector resolves
+    /// `$theme` paints against this book and the current appearance.
+    themes: crate::theme::ThemeBook,
 }
 
 impl GraphemeSurface {
@@ -130,7 +133,7 @@ impl SurfaceBuilder {
         let catalog = self.catalog_document();
         let registry = self.adapters().clone();
         let engine = self.engine()?;
-        let mut session = engine.store_session(source)?;
+        let (mut session, themes) = crate::program::open_session(&engine, source)?;
         // The projector reads `snapshot.tree`. Building the JSON export here
         // would put it back on every snapshot and click.
         session.set_export_ir(false);
@@ -165,6 +168,7 @@ impl SurfaceBuilder {
             traced_jobs: Vec::new(),
             before_job: None,
             job_denials: Vec::new(),
+            themes,
         };
         surface.project_snapshot(world, snapshot)?;
         Ok(surface)
@@ -249,7 +253,8 @@ impl GraphemeSurface {
             .element_catalog(&self.catalog)?
             .build();
         match engine.compile_artifact(source) {
-            Ok(artifact) => {
+            Ok(mut artifact) => {
+                self.themes = crate::program::prepare_artifact(&mut artifact);
                 self.session().reload(artifact)?;
                 self.clear_overlay(world);
                 if let Err(err) = self.sync(world) {
@@ -369,6 +374,8 @@ impl GraphemeSurface {
         artifact: grapheme_artifact::ArtifactEnvelope,
         restore: Option<&grapheme_runtime::StoreCheckpoint>,
     ) -> Result<(), GraphemeUiError> {
+        let mut artifact = artifact;
+        self.themes = crate::program::prepare_artifact(&mut artifact);
         let session = self.session();
         session.reload(artifact)?;
         if let Some(checkpoint) = restore {
@@ -630,6 +637,7 @@ impl GraphemeSurface {
         snapshot: AppSnapshot,
     ) -> Result<(), GraphemeUiError> {
         self.ir_export = None;
+        world.insert_resource(self.themes.clone());
         if !snapshot.tree.is_evaluated() {
             return Err(GraphemeUiError::Unsupported(
                 "app snapshot tree was not evaluated".into(),

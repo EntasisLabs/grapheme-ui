@@ -49,12 +49,14 @@ mod drive;
 mod engine;
 mod error;
 mod eval_view;
+mod expand;
 mod grid;
 pub mod guest;
 #[cfg(feature = "html")]
 pub mod html;
 mod load;
 mod media;
+mod program;
 mod project;
 mod registry;
 mod schedule;
@@ -63,6 +65,8 @@ mod style;
 mod surface;
 mod syntax;
 pub mod testing;
+mod theme;
+mod type_scale;
 #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "desktop")))]
 mod watch;
 

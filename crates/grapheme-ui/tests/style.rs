@@ -160,3 +160,56 @@ glyph App on S { V }
     };
     assert!(err.contains("theme role 'bg'"), "{err}");
 }
+
+#[test]
+fn author_theme_follows_appearance_and_below_tracks_the_viewport() {
+    let source = r##"
+theme Ink {
+  paper: "#ffffff"
+  dark { paper: "#000000" }
+}
+state S { n: Int = 0 }
+mutation Go on S { apply { n: $n + 1 } }
+view V on S {
+  shell: Column {
+    page: Column {
+      style { width: fill, fill: Ink.paper, position: sticky, top: 4 }
+      row: Row {
+        style { below(400) { direction: column } }
+        a: Text(content: "A", role: "label")
+        b: Text(content: "B", role: "label")
+      }
+    }
+  }
+}
+glyph App on S theme Ink { V }
+"##;
+    let mut ui = Harness::mount(source, Some("App")).unwrap();
+    ui.force_theme(false).unwrap();
+    let light = ui.fill_rgba("/page").unwrap();
+    assert!(light[0] > 0.9 && light[1] > 0.9, "light paper {light:?}");
+    ui.force_theme(true).unwrap();
+    let dark = ui.fill_rgba("/page").unwrap();
+    assert!(dark[0] < 0.05 && dark[1] < 0.05, "dark paper {dark:?}");
+
+    let sticky = ui
+        .with_surface(|_, world| world.entities_with::<rndr_core::Sticky>().len())
+        .unwrap();
+    assert!(sticky >= 1, "position: sticky installs rndr Sticky");
+
+    let side_by_side = |ui: &mut Harness| {
+        let rects = ui.rects().unwrap();
+        let a = rects.iter().find(|rect| rect.key.ends_with("/a")).unwrap();
+        let b = rects.iter().find(|rect| rect.key.ends_with("/b")).unwrap();
+        (b.x > a.x + 1.0, b.y > a.y + 1.0)
+    };
+    let (row, _) = side_by_side(&mut ui);
+    assert!(row, "default viewport keeps the row");
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(320.0, 800.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+    let (_, stacked) = side_by_side(&mut ui);
+    assert!(stacked, "below(400) stacks the row under 320px");
+}

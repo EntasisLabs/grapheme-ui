@@ -475,7 +475,12 @@ fn lower_bound(
         stack.push(name.clone());
         let bound = lower_bound(&view.root, views, stack);
         stack.pop();
-        return bound;
+        let fillers: usize = node
+            .children
+            .iter()
+            .map(|child| lower_bound(child, views, stack))
+            .sum();
+        return bound + fillers;
     }
     if let Some(repeat) = &node.repeat {
         let body: usize = node

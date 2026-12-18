@@ -14,6 +14,7 @@ use super::dom::{DomEvent, DomPatch, HtmlDom, diff_fragments};
 use super::emit;
 use super::session::open_session;
 use super::{HtmlCatalog, HtmlError, RenderOptions};
+use crate::theme::ThemeBook;
 
 /// Headless session that keeps a mounted UI glyph and the HTML it last rendered.
 ///
@@ -24,6 +25,7 @@ pub struct HtmlSession {
     session: GraphemeStoreSession,
     snapshot: AppSnapshot,
     catalog: HtmlCatalog,
+    themes: ThemeBook,
     body: String,
     rules: String,
 }
@@ -53,11 +55,14 @@ impl HtmlSession {
         options: &RenderOptions,
     ) -> Result<Self, HtmlError> {
         let mounted = open_session(source, path, glyph).map_err(HtmlError::Load)?;
-        let (body, rules, _) = emit::render(&mounted.snapshot.tree, options.catalog.clone())?;
+        let themes = mounted.themes;
+        let (body, rules, _) =
+            emit::render(&mounted.snapshot.tree, options.catalog.clone(), &themes)?;
         Ok(Self {
             session: mounted.session,
             snapshot: mounted.snapshot,
             catalog: options.catalog.clone(),
+            themes,
             body,
             rules,
         })
@@ -120,7 +125,8 @@ impl HtmlSession {
             .session
             .app_snapshot()
             .map_err(|err| HtmlError::Session(err.to_string()))?;
-        let (body, rules, _) = emit::render(&self.snapshot.tree, self.catalog.clone())?;
+        let (body, rules, _) =
+            emit::render(&self.snapshot.tree, self.catalog.clone(), &self.themes)?;
         let patches = diff_fragments(&self.body, &self.rules, &body, &rules)?;
         self.body = body;
         self.rules = rules;

@@ -4,6 +4,7 @@
 //! padding, gap, align, justify, theme roles, and paint-only interaction
 //! states. A state that sets no paint is an error, the same as a mount.
 
+use grapheme_runtime::eval_tree::{StyleBorder, StyleLength, StyleMargin, ThemePaint};
 use grapheme_runtime::{
     Color as AuthoredColor, EvalNode, EvalTree, PropValue, StyleNumber, StylePadding, StyleSize,
     StyleSlots, StyleWeight,
@@ -20,13 +21,22 @@ pub(crate) struct NodeStyle {
     pub pressed: Vec<(String, String)>,
     pub focused: Vec<(String, String)>,
     pub disabled: Vec<(String, String)>,
+    pub below: Vec<BelowRule>,
     pub gap_set: bool,
+}
+
+/// One `below(px)` block, already lowered to CSS declarations.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BelowRule {
+    pub px: i64,
+    pub decls: Vec<(String, String)>,
 }
 
 pub(crate) fn read_style(
     tree: &EvalTree,
     node: &EvalNode,
     parent: ParentAxis,
+    text_role: Option<&str>,
 ) -> Result<NodeStyle, HtmlError> {
     let Some(value) = node.prop(tree, "style") else {
         return Ok(NodeStyle::default());
@@ -37,62 +47,99 @@ pub(crate) fn read_style(
     let Some(slots) = value.as_style() else {
         return Err(HtmlError::render("style must be an object"));
     };
-    from_slots(tree, slots, parent)
+    from_slots(tree, slots, parent, text_role)
 }
 
 fn from_slots(
     tree: &EvalTree,
     slots: &StyleSlots,
     parent: ParentAxis,
+    text_role: Option<&str>,
 ) -> Result<NodeStyle, HtmlError> {
     let mut style = NodeStyle::default();
-    if let Some(width) = slots.width {
-        apply_width(&mut style.rest, parent, width)?;
-    }
-    if let Some(height) = slots.height {
-        apply_height(&mut style.rest, parent, height)?;
-    }
-    if let Some(min) = slots.min {
-        apply_edges(&mut style.rest, "min", min)?;
-    }
-    if let Some(max) = slots.max {
-        apply_edges(&mut style.rest, "max", max)?;
-    }
-    if let Some(padding) = slots.padding {
-        upsert(&mut style.rest, "padding", padding_css(padding)?);
-    }
-    if let Some(gap) = slots.gap {
-        upsert(&mut style.rest, "gap", px(length_of("gap", gap)?));
+    layout_decls(&mut style.rest, tree, slots, parent, false)?;
+    if slots.gap.is_some() {
         style.gap_set = true;
     }
+    style.rest.extend(paint_decls(tree, slots, text_role)?);
+    if let Some(hover) = &slots.hover {
+        style.hover = state_decls("hover", tree, hover, text_role)?;
+    }
+    if let Some(pressed) = &slots.pressed {
+        style.pressed = state_decls("pressed", tree, pressed, text_role)?;
+    }
+    if let Some(focused) = &slots.focused {
+        style.focused = state_decls("focused", tree, focused, text_role)?;
+    }
+    if let Some(disabled) = &slots.disabled {
+        style.disabled = state_decls("disabled", tree, disabled, text_role)?;
+    }
+    let mut below = slots.below.clone();
+    below.sort_by_key(|item| std::cmp::Reverse(item.px));
+    for item in &below {
+        let mut decls = Vec::new();
+        layout_decls(&mut decls, tree, &item.style, parent, true)?;
+        decls.extend(paint_decls(tree, &item.style, text_role)?);
+        if !decls.is_empty() {
+            style.below.push(BelowRule { px: item.px, decls });
+        }
+    }
+    Ok(style)
+}
+
+fn layout_decls(
+    decls: &mut Vec<(String, String)>,
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    parent: ParentAxis,
+    responsive: bool,
+) -> Result<(), HtmlError> {
+    if let Some(width) = slots.width {
+        if responsive && matches!(width, StyleSize::Fill) {
+            apply_width_fill_responsive(decls, parent)?;
+        } else {
+            apply_width(decls, parent, width)?;
+        }
+    }
+    if let Some(height) = slots.height {
+        apply_height(decls, parent, height)?;
+    }
+    if let Some(min) = slots.min {
+        apply_edges(decls, "min", min)?;
+    }
+    if let Some(max) = slots.max {
+        apply_edges(decls, "max", max)?;
+    }
+    if let Some(padding) = slots.padding {
+        upsert(decls, "padding", padding_css(padding)?);
+    }
+    if let Some(gap) = slots.gap {
+        upsert(decls, "gap", px(length_of("gap", gap)?));
+    }
     if let Some(align) = slots.align {
-        upsert(
-            &mut style.rest,
-            "align-items",
-            align_css(tree.resolve(align))?,
-        );
+        upsert(decls, "align-items", align_css(tree.resolve(align))?);
     }
     if let Some(justify) = slots.justify {
         upsert(
-            &mut style.rest,
+            decls,
             "justify-content",
             justify_css(tree.resolve(justify))?,
         );
     }
-    style.rest.extend(paint_decls(tree, slots)?);
-    if let Some(hover) = &slots.hover {
-        style.hover = state_paint("hover", tree, hover)?;
-    }
-    if let Some(pressed) = &slots.pressed {
-        style.pressed = state_paint("pressed", tree, pressed)?;
-    }
-    if let Some(focused) = &slots.focused {
-        style.focused = state_paint("focused", tree, focused)?;
-    }
-    if let Some(disabled) = &slots.disabled {
-        style.disabled = state_paint("disabled", tree, disabled)?;
-    }
-    Ok(style)
+    extra_decls(decls, tree, slots)?;
+    Ok(())
+}
+
+/// `width: fill` inside `below()` has to fill a row that has become a column.
+fn apply_width_fill_responsive(
+    decls: &mut Vec<(String, String)>,
+    parent: ParentAxis,
+) -> Result<(), HtmlError> {
+    apply_width(decls, parent, StyleSize::Fill)?;
+    upsert(decls, "width", "100%");
+    upsert(decls, "align-self", "stretch");
+    upsert(decls, "min-width", "0");
+    Ok(())
 }
 
 fn apply_width(
@@ -233,38 +280,97 @@ fn padding_css(padding: StylePadding) -> Result<String, HtmlError> {
     }
 }
 
-fn paint_decls(tree: &EvalTree, slots: &StyleSlots) -> Result<Vec<(String, String)>, HtmlError> {
+fn paint_decls(
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    text_role: Option<&str>,
+) -> Result<Vec<(String, String)>, HtmlError> {
     let mut decls = Vec::new();
-    if let Some(fill) = &slots.fill {
+    if let Some(theme) = &slots.fill_theme {
+        decls.push(("background-color".to_string(), theme_css(theme, tree)));
+    } else if let Some(fill) = &slots.fill {
         decls.push((
             "background-color".to_string(),
             color_css("fill", tree, fill)?,
         ));
     }
-    if let Some(ink) = &slots.color {
+    if let Some(theme) = &slots.color_theme {
+        decls.push(("color".to_string(), theme_css(theme, tree)));
+    } else if let Some(ink) = &slots.color {
         decls.push(("color".to_string(), color_css("color", tree, ink)?));
     }
     if let Some(size) = slots.size {
-        decls.push(("font-size".to_string(), px(length_of("size", size)?)));
+        let size = length_of("size", size)?;
+        decls.push(("font-size".to_string(), px(size)));
+        if slots.line_height.is_none() {
+            let ratio = crate::type_scale::role_line_ratio(text_role);
+            decls.push(("line-height".to_string(), px(size * f64::from(ratio))));
+        }
+    }
+    if let Some(line_height) = slots.line_height {
+        decls.push((
+            "line-height".to_string(),
+            line_height_css(line_height, slots.size)?,
+        ));
     }
     if let Some(weight) = slots.weight {
         decls.push(("font-weight".to_string(), weight_css(tree, weight)?));
     }
+    if let Some(font) = slots.font {
+        decls.push(("font-family".to_string(), font_family(tree.resolve(font))));
+    }
+    if let Some(spacing) = slots.letter_spacing {
+        decls.push((
+            "letter-spacing".to_string(),
+            format!("{}em", crate::html::format::format_num(spacing.as_f64())),
+        ));
+    }
+    if let Some(transform) = slots.transform {
+        decls.push((
+            "text-transform".to_string(),
+            text_transform(tree.resolve(transform))?.to_string(),
+        ));
+    }
+    if let Some(decoration) = slots.decoration {
+        decls.push((
+            "text-decoration".to_string(),
+            decoration_css(tree.resolve(decoration))?.to_string(),
+        ));
+    }
+    if let Some(whitespace) = slots.whitespace {
+        decls.push((
+            "white-space".to_string(),
+            whitespace_css(tree.resolve(whitespace))?.to_string(),
+        ));
+    }
+    if let Some(opacity) = slots.opacity {
+        decls.push((
+            "opacity".to_string(),
+            crate::html::format::format_num(opacity.as_f64()),
+        ));
+    }
     Ok(decls)
 }
 
-fn state_paint(
+fn state_decls(
     name: &str,
     tree: &EvalTree,
     slots: &StyleSlots,
+    text_role: Option<&str>,
 ) -> Result<Vec<(String, String)>, HtmlError> {
-    let paint = paint_decls(tree, slots)?;
-    if paint.is_empty() {
+    let mut decls = Vec::new();
+    layout_decls(&mut decls, tree, slots, ParentAxis::Column, false)?;
+    decls.extend(paint_decls(tree, slots, text_role)?);
+    if decls.is_empty() {
         return Err(HtmlError::render(format!(
             "style state '{name}' sets no paint"
         )));
     }
-    Ok(paint)
+    Ok(decls)
+}
+
+fn theme_css(theme: &ThemePaint, tree: &EvalTree) -> String {
+    crate::theme::css_var(tree.resolve(theme.theme), tree.resolve(theme.key))
 }
 
 fn color_css(prop: &str, tree: &EvalTree, color: &AuthoredColor) -> Result<String, HtmlError> {
@@ -388,6 +494,180 @@ pub(crate) fn upsert(decls: &mut Vec<(String, String)>, property: &str, value: i
     }
 }
 
+fn extra_decls(
+    decls: &mut Vec<(String, String)>,
+    tree: &EvalTree,
+    slots: &StyleSlots,
+) -> Result<(), HtmlError> {
+    if let Some(direction) = slots.direction {
+        upsert(
+            decls,
+            "flex-direction",
+            match tree.resolve(direction) {
+                "row" => "row",
+                "column" => "column",
+                other => {
+                    return Err(HtmlError::render(format!(
+                        "style property 'direction' expects row or column, found {other}"
+                    )));
+                }
+            },
+        );
+    }
+    if let Some(wrap) = slots.wrap {
+        upsert(decls, "flex-wrap", if wrap { "wrap" } else { "nowrap" });
+    }
+    if let Some(position) = slots.position {
+        let name = tree.resolve(position);
+        let css = match name {
+            "static" => "static",
+            "sticky" => "sticky",
+            other => {
+                return Err(HtmlError::render(format!(
+                    "style property 'position' expects static or sticky, found {other}"
+                )));
+            }
+        };
+        upsert(decls, "position", css);
+    }
+    if let Some(top) = slots.top {
+        upsert(decls, "top", px(length_of("top", top)?));
+    }
+    if let Some(radius) = slots.radius {
+        upsert(decls, "border-radius", px(length_of("radius", radius)?));
+    }
+    if let Some(border) = &slots.border {
+        upsert(decls, "border", border_css(tree, border)?);
+    }
+    if let Some(margin) = slots.margin {
+        upsert(decls, "margin", margin_css(margin)?);
+    }
+    if let Some(columns) = &slots.columns {
+        let weights = crate::grid::weights_from_style(columns).map_err(HtmlError::render)?;
+        upsert(
+            decls,
+            "grid-template-columns",
+            weights
+                .iter()
+                .map(|weight| format!("{}fr", super::format::format_num(*weight)))
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    }
+    Ok(())
+}
+
+fn border_css(tree: &EvalTree, border: &StyleBorder) -> Result<String, HtmlError> {
+    let width = px(length_of("border", border.width)?);
+    let color = if let Some(theme) = &border.theme {
+        theme_css(theme, tree)
+    } else if let Some(color) = &border.color {
+        color_css("border", tree, color)?
+    } else {
+        return Err(HtmlError::render(
+            "style property 'border' needs a color".to_string(),
+        ));
+    };
+    Ok(format!("{width} solid {color}"))
+}
+
+fn margin_css(margin: StyleMargin) -> Result<String, HtmlError> {
+    let top = margin_edge("top", margin.top)?;
+    let right = margin_edge("right", margin.right)?;
+    let bottom = margin_edge("bottom", margin.bottom)?;
+    let left = margin_edge("left", margin.left)?;
+    Ok(format!("{top} {right} {bottom} {left}"))
+}
+
+fn margin_edge(name: &str, value: Option<StyleLength>) -> Result<String, HtmlError> {
+    match value {
+        Some(StyleLength::Auto) => Ok("auto".to_string()),
+        Some(StyleLength::Px(number)) => Ok(px(length_of(name, number)?)),
+        None => Ok("0px".to_string()),
+    }
+}
+
+fn line_height_css(
+    line_height: StyleNumber,
+    size: Option<StyleNumber>,
+) -> Result<String, HtmlError> {
+    match line_height {
+        StyleNumber::Float(ratio) => {
+            if !ratio.is_finite() || ratio <= 0.0 {
+                return Err(HtmlError::render(format!(
+                    "style property 'line_height' expects a ratio > 0, found {ratio}"
+                )));
+            }
+            Ok(super::format::format_num(ratio))
+        }
+        StyleNumber::Int(pixels) => {
+            if pixels <= 0 {
+                return Err(HtmlError::render(format!(
+                    "style property 'line_height' expects px > 0, found {pixels}"
+                )));
+            }
+            let _ = size;
+            Ok(px(pixels as f64))
+        }
+    }
+}
+
+fn font_family(name: &str) -> String {
+    let family = if name
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == ' ' || ch == '-' || ch == '_')
+        && !name.is_empty()
+    {
+        if name.contains(' ') {
+            format!("\"{name}\"")
+        } else {
+            name.to_string()
+        }
+    } else {
+        "sans-serif".to_string()
+    };
+    let generic = if name.to_ascii_lowercase().contains("mono") {
+        "ui-monospace, monospace"
+    } else {
+        "sans-serif"
+    };
+    format!("{family}, {generic}")
+}
+
+fn text_transform(name: &str) -> Result<&'static str, HtmlError> {
+    match name {
+        "uppercase" => Ok("uppercase"),
+        "lowercase" => Ok("lowercase"),
+        "capitalize" => Ok("capitalize"),
+        "none" => Ok("none"),
+        other => Err(HtmlError::render(format!(
+            "style property 'transform' expects uppercase, lowercase, capitalize, or none, found {other}"
+        ))),
+    }
+}
+
+fn decoration_css(name: &str) -> Result<&'static str, HtmlError> {
+    match name {
+        "none" => Ok("none"),
+        "underline" => Ok("underline"),
+        other => Err(HtmlError::render(format!(
+            "style property 'decoration' expects none or underline, found {other}"
+        ))),
+    }
+}
+
+fn whitespace_css(name: &str) -> Result<&'static str, HtmlError> {
+    match name {
+        "normal" => Ok("normal"),
+        "pre" => Ok("pre"),
+        "pre_wrap" => Ok("pre-wrap"),
+        "nowrap" => Ok("nowrap"),
+        other => Err(HtmlError::render(format!(
+            "style property 'whitespace' expects normal, pre, pre_wrap, or nowrap, found {other}"
+        ))),
+    }
+}
+
 pub(crate) fn format_rules(key: &str, style: &NodeStyle) -> String {
     let selector = format!("[data-gr-key={}]", super::format::css_string(key));
     let mut out = String::new();
@@ -405,6 +685,16 @@ pub(crate) fn format_rules(key: &str, style: &NodeStyle) -> String {
             &format!("{selector}[data-gr-disabled=\"true\"],\n{selector}:disabled"),
             &style.disabled,
         );
+    }
+    for below in &style.below {
+        if below.decls.is_empty() {
+            continue;
+        }
+        out.push_str("@media (max-width: ");
+        out.push_str(&below.px.to_string());
+        out.push_str("px) {\n");
+        push_rule(&mut out, &selector, &below.decls);
+        out.push_str("}\n");
     }
     out
 }

@@ -1,10 +1,61 @@
-// Landing page for grapheme-lang.org, written with the catalog that exists
-// today: layout, reading elements, rndr-view widgets, and style { }.
-// No new syntax. See examples/site/GAPS.md for what this file cannot say.
+// Landing page for grapheme-lang.org, in the syntax adopted 2026-12-17.
+// Consts are inlined. Theme tokens stay references. Named styles, view
+// parameters, slots, and below() are the forms this page is here to show.
 
 struct LinkItem {
   label: String
   href: String
+}
+
+const PAGE_MAX = 1216
+const FONT_SANS = "IBM Plex Sans"
+const FONT_MONO = "IBM Plex Mono"
+
+theme SiteTheme {
+  paper: "#f5f2ea"
+  ink: "#1f3528"
+  ink_muted: "#4f6656"
+  ink_faint: "#6d8274"
+  panel: "#171614"
+  panel_well: "#1e1d1a"
+  trace_ok: "#a8d5b3"
+  trace_meta: "#8e9a91"
+  trace_dim: "#626c65"
+  trace_ink: "#ece8df"
+  trace_warn: "#e8a07a"
+  on_ink: "#f5f2ea"
+  hover_fill: "#172a1f"
+  dark {
+    paper: "#141a16"
+    ink: "#ece8df"
+    ink_muted: "#b7c4b8"
+    ink_faint: "#8e9a91"
+    panel: "#0e1210"
+    panel_well: "#171614"
+    on_ink: "#141a16"
+    hover_fill: "#24352b"
+  }
+}
+
+style NavLink {
+  size: 14
+  weight: medium
+  color: SiteTheme.ink_muted
+  decoration: none
+  hover { color: SiteTheme.ink }
+}
+
+style PrimaryLink {
+  width: hug
+  padding: { x: 18, y: 11 }
+  radius: 2
+  border: { width: 1, color: SiteTheme.ink }
+  decoration: none
+  fill: SiteTheme.ink
+  color: SiteTheme.on_ink
+  size: 15
+  weight: medium
+  hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_ink }
 }
 
 state Site {
@@ -40,9 +91,35 @@ mutation Increment on Site {
   apply { count: $count + 1 }
 }
 
+view LinkList(heading: String, items: [LinkItem]) {
+  col: Column {
+    style { width: fill, gap: 8, align: stretch }
+    title: Text(content: heading, role: "overline") {
+      style { color: SiteTheme.ink_muted, letter_spacing: 0.06, transform: uppercase }
+    }
+    for item in items key item.label {
+      Link(label: item.label, href: item.href) { style NavLink }
+    }
+  }
+}
+
+view PageSection(eyebrow: String = "") {
+  slot body
+  section: Column {
+    style { width: fill, padding: { top: 48, bottom: 72 }, gap: 20 }
+    rule: Divider
+    if eyebrow != "" {
+      label: Text(content: eyebrow, role: "overline") {
+        style { color: SiteTheme.ink_muted, letter_spacing: 0.06, transform: uppercase }
+      }
+    }
+    body
+  }
+}
+
 view SiteNav on Site {
   bar: Column {
-    style { width: fill, align: stretch, fill: "#f5f2ea" }
+    style { width: fill, align: stretch, fill: SiteTheme.paper, position: sticky, top: 0 }
     inner: Row {
       style {
         width: fill
@@ -50,34 +127,27 @@ view SiteNav on Site {
         align: center
         justify: space_between
         padding: { x: 32 }
-        max: { width: 1216 }
+        max: { width: PAGE_MAX }
       }
       brand: Link(href: "https://grapheme-lang.org/", label: "grapheme home") {
+        style { decoration: none }
         row: Row {
           style { gap: 9, align: center }
           mark: Stack {
-            style { width: 24, height: 24 }
-            plate: Column {
-              style { width: fill, height: fill, fill: "#1f3528" }
-            }
-            glyph: Column {
-              style { width: fill, height: fill, align: center, justify: center }
-              sigil: Text(content: "|>", role: "code") {
-                style { size: 11, weight: semibold, color: "#f5f2ea", fill: transparent }
-              }
+            style { width: 24, height: 24, fill: SiteTheme.ink, radius: 2 }
+            sigil: Text(content: "|>", role: "code") {
+              style { font: FONT_MONO, size: 11, weight: semibold, color: SiteTheme.on_ink }
             }
           }
           name: Text(content: "grapheme", role: "label") {
-            style { size: 16, weight: semibold, color: "#1f3528" }
+            style { font: FONT_SANS, size: 16, weight: semibold, color: SiteTheme.ink }
           }
         }
       }
       links: Row {
-        style { gap: 24, align: center }
-        for $item in $nav key $item.label {
-          Link(label: $item.label, href: $item.href) {
-            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
-          }
+        style { gap: 24, align: center, wrap: true }
+        for item in nav key item.label {
+          Link(label: item.label, href: item.href) { style NavLink }
         }
       }
     }
@@ -89,26 +159,26 @@ view Hero on Site {
   section: Column {
     style { width: fill, align: stretch, padding: { top: 64, bottom: 28 }, gap: 18 }
     title: Text(content: "A typed workflow language with capability-gated side effects.", role: "title") {
-      style { color: "#1f3528", max: { width: 640 } }
+      style {
+        font: FONT_SANS
+        size: 40
+        line_height: 1.15
+        letter_spacing: -0.02
+        color: SiteTheme.ink
+        max: { width: 640 }
+      }
     }
     lede: Text(content: "Compiles to a verified artifact. Runs one recorded step at a time. Calls only what the host has granted. Below, the real compiler and runtime in Wasm.", role: "reading") {
-      style { size: 16, color: "#4f6656", max: { width: 680 } }
+      style { font: FONT_SANS, size: 16, color: SiteTheme.ink_muted, max: { width: 680 } }
     }
     cta: Row {
-      style { gap: 22, align: center }
+      style { gap: 22, align: center, wrap: true }
       play: Link(label: "Open the playground", href: "https://grapheme-lang.org/playground") {
-        style {
-          width: hug
-          padding: { x: 18, y: 11 }
-          fill: "#1f3528"
-          color: "#f5f2ea"
-          size: 15
-          weight: medium
-          hover { fill: "#172a1f", color: "#f5f2ea" }
-        }
+        style PrimaryLink
       }
       quiet: Link(label: "Install the CLI →", href: "https://grapheme-lang.org/docs/quickstart") {
-        style { size: 15, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
+        style NavLink
+        style { size: 15 }
       }
     }
   }
@@ -118,7 +188,12 @@ view ReleaseRun on Site {
   section: Column(label: "Live run") {
     style { width: fill, align: stretch, padding: { bottom: 72 } }
     panel: Row {
-      style { width: fill, align: stretch, fill: "#171614" }
+      style {
+        width: fill
+        align: stretch
+        fill: SiteTheme.panel
+        below(760) { direction: column }
+      }
       source: CodeBlock(
         title: "release.gr",
         language: "grapheme",
@@ -153,26 +228,30 @@ mutation Advance on Release -> Release @core_default {
         style { width: fill }
       }
       trace: Column {
-        style { width: 320, fill: "#1e1d1a", padding: 18, gap: 12 }
+        style {
+          width: 320
+          below(760) { width: fill }
+          fill: SiteTheme.panel_well
+          padding: 18
+          gap: 12
+        }
         head: Row {
           style { width: fill, justify: space_between, align: center }
           status: Text(content: "ok", role: "label") {
-            style { size: 12, weight: medium, color: "#a8d5b3" }
+            style { size: 12, weight: medium, color: SiteTheme.trace_ok }
           }
           meta: Text(content: "15 steps", role: "caption") {
-            style { color: "#8e9a91" }
+            style { color: SiteTheme.trace_meta }
           }
         }
-        label: Text(content: "FINAL STATE", role: "overline") {
-          style { color: "#626c65" }
+        label: Text(content: "Final state", role: "overline") {
+          style { color: SiteTheme.trace_dim, letter_spacing: 0.06, transform: uppercase }
         }
-        // Newlines in Text collapse. The recorded value is still the one the
-        // site shows after release.gr runs.
-        result: Text(content: "{ \"service\": \"checkout\", \"status\": \"complete\", \"step\": 3 }", role: "code") {
-          style { size: 13, color: "#ece8df", fill: transparent }
+        result: Text(content: "{\n  \"service\": \"checkout\",\n  \"status\": \"complete\",\n  \"step\": 3\n}", role: "code") {
+          style { font: FONT_MONO, size: 13, color: SiteTheme.trace_ink, whitespace: pre }
         }
         edit: Link(label: "edit in playground →", href: "https://grapheme-lang.org/playground?example=rollout") {
-          style { size: 12, color: "#ece8df", hover { color: "#a8d5b3" } }
+          style { size: 12, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
         }
       }
     }
@@ -180,23 +259,18 @@ mutation Advance on Release -> Release @core_default {
 }
 
 view Refusal on Site {
-  section: Column {
-    style { width: fill, align: stretch, padding: { top: 48, bottom: 72 }, gap: 28 }
-    rule: Divider
+  refusal: PageSection(eyebrow: "Fails closed") {
     body: Row {
-      style { width: fill, gap: 40, align: start }
+      style { width: fill, gap: 40, align: start, below(1000) { direction: column } }
       copy: Column {
         style { width: fill, gap: 12, align: stretch }
-        eyebrow: Text(content: "FAILS CLOSED", role: "overline") {
-          style { color: "#4f6656" }
-        }
         heading: Text(content: "Call a module the host didn't grant, and the run stops there.", role: "heading") {
-          style { color: "#1f3528", max: { width: 460 } }
+          style { font: FONT_SANS, color: SiteTheme.ink, max: { width: 460 } }
         }
         detail: Markdown(content: "This host grants only the Wasm stdlib. `http.get` compiles, then is refused at step 01.")
       }
       run: Column {
-        style { width: fill, align: stretch, fill: "#171614" }
+        style { width: fill, align: stretch, fill: SiteTheme.panel }
         source: CodeBlock(
           title: "needs-http.gr",
           language: "grapheme",
@@ -210,12 +284,12 @@ query NeedsHttp {
           style { width: fill }
         }
         trace: Column {
-          style { width: fill, fill: "#1e1d1a", padding: 18, gap: 10 }
+          style { width: fill, fill: SiteTheme.panel_well, padding: 18, gap: 10 }
           status: Text(content: "refused · step 01", role: "label") {
-            style { size: 12, weight: medium, color: "#e8a07a" }
+            style { size: 12, weight: medium, color: SiteTheme.trace_warn }
           }
           message: Text(content: "capability 'http.get' is outside the Wasm stdlib profile; host must provide grapheme.runtime.host.v1::call.capability", role: "code") {
-            style { size: 13, color: "#e8a07a", fill: transparent }
+            style { font: FONT_MONO, size: 13, color: SiteTheme.trace_warn, whitespace: pre_wrap }
           }
         }
       }
@@ -228,62 +302,53 @@ view NextStep on Site {
     style { width: fill, align: stretch, padding: { top: 48, bottom: 64 }, gap: 20 }
     rule: Divider
     heading: Text(content: "Next: change release.gr and run it.", role: "heading") {
-      style { color: "#1f3528", max: { width: 640 } }
+      style { font: FONT_SANS, color: SiteTheme.ink, max: { width: 640 } }
     }
     play: Link(label: "Open the playground", href: "https://grapheme-lang.org/playground?example=rollout") {
-      style {
-        width: hug
-        padding: { x: 18, y: 11 }
-        fill: "#1f3528"
-        color: "#f5f2ea"
-        size: 15
-        weight: medium
-        hover { fill: "#172a1f", color: "#f5f2ea" }
-      }
+      style PrimaryLink
     }
     install: Column {
       style { width: fill, gap: 6, align: stretch }
       label: Text(content: "CLI", role: "caption") {
-        style { color: "#4f6656" }
+        style { color: SiteTheme.ink_muted }
       }
       command: Text(content: "cargo install --git https://github.com/entasislabs/grapheme.git grapheme-cli --bin grapheme", role: "code") {
-        style { size: 13, color: "#1f3528", fill: transparent }
+        style { font: FONT_MONO, size: 13, color: SiteTheme.ink, whitespace: pre_wrap }
       }
       docs: Link(label: "Quickstart →", href: "https://grapheme-lang.org/docs/quickstart") {
-        style { size: 14, weight: medium, color: "#1f3528" }
+        style { size: 14, weight: medium, color: SiteTheme.ink, decoration: none }
       }
     }
   }
 }
 
-// The one control this page can actually run. grapheme-ui html paints the
-// count and stamps data-gr-key / data-gr-on-click. It does not execute the click.
 view CounterDemo on Site {
   section: Column {
     style { width: fill, align: stretch, padding: { bottom: 64 }, gap: 14 }
     rule: Divider
-    eyebrow: Text(content: "ON THIS PAGE", role: "overline") {
-      style { color: "#4f6656" }
+    eyebrow: Text(content: "On this page", role: "overline") {
+      style { color: SiteTheme.ink_muted, letter_spacing: 0.06, transform: uppercase }
     }
     heading: Text(content: "A counter the wasm runtime can drive.", role: "heading") {
-      style { color: "#1f3528", max: { width: 640 } }
+      style { font: FONT_SANS, color: SiteTheme.ink, max: { width: 640 } }
     }
     note: Text(content: "Increment is exposed. The document paints the count and the action id. A runtime that attaches to data-gr-key can invoke it; this static page does not run the click.", role: "reading") {
-      style { size: 16, color: "#4f6656", max: { width: 680 } }
+      style { size: 16, color: SiteTheme.ink_muted, max: { width: 680 } }
     }
     row: Row {
-      style { gap: 16, align: center }
+      style { gap: 16, align: center, wrap: true }
       value: Text(content: "Count: {$count} (doubled: {$double})", role: "label") {
-        style { size: 16, color: "#1f3528" }
+        style { font: FONT_SANS, size: 16, color: SiteTheme.ink }
       }
       increment: Button(label: "Increment", variant: "primary") {
         on click: Increment
         style {
           padding: { x: 18, y: 11 }
-          fill: "#1f3528"
-          color: "#f5f2ea"
-          hover { fill: "#172a1f", color: "#f5f2ea" }
-          pressed { fill: "#172a1f" }
+          radius: 2
+          fill: SiteTheme.ink
+          color: SiteTheme.on_ink
+          hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_ink }
+          pressed { fill: SiteTheme.hover_fill }
         }
       }
     }
@@ -292,49 +357,32 @@ view CounterDemo on Site {
 
 view SiteFoot on Site {
   foot: Column {
-    style { width: fill, align: stretch, fill: "#f5f2ea", padding: { top: 8, bottom: 32 }, gap: 28 }
+    style { width: fill, align: stretch, fill: SiteTheme.paper, padding: { top: 8, bottom: 32 }, gap: 28 }
     rule: Divider
     cols: Grid(columns: [1.4, 1, 1, 1]) {
-      style { width: fill, gap: 32, align: start, padding: { x: 32 } }
+      style {
+        width: fill
+        gap: 32
+        align: start
+        padding: { x: 32 }
+        below(900) { columns: [1, 1] }
+        below(560) { columns: [1] }
+      }
       brand: Column {
         style { width: fill, gap: 8, align: stretch }
         name: Text(content: "grapheme", role: "label") {
-          style { size: 16, weight: semibold, color: "#1f3528" }
+          style { font: FONT_SANS, size: 16, weight: semibold, color: SiteTheme.ink }
         }
         blurb: Text(content: "Governed workflows, in Rust. Apache-2.0. Entasis Labs.", role: "reading") {
-          style { size: 14, color: "#4f6656", max: { width: 360 } }
+          style { size: 14, color: SiteTheme.ink_muted, max: { width: 360 } }
         }
       }
-      learn_col: Column {
-        style { width: fill, gap: 8, align: stretch }
-        heading: Text(content: "LEARN", role: "overline") { style { color: "#4f6656" } }
-        for $item in $learn key $item.label {
-          Link(label: $item.label, href: $item.href) {
-            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
-          }
-        }
-      }
-      tools_col: Column {
-        style { width: fill, gap: 8, align: stretch }
-        heading: Text(content: "USE", role: "overline") { style { color: "#4f6656" } }
-        for $item in $tools key $item.label {
-          Link(label: $item.label, href: $item.href) {
-            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
-          }
-        }
-      }
-      design_col: Column {
-        style { width: fill, gap: 8, align: stretch }
-        heading: Text(content: "DESIGN", role: "overline") { style { color: "#4f6656" } }
-        for $item in $design key $item.label {
-          Link(label: $item.label, href: $item.href) {
-            style { size: 14, weight: medium, color: "#4f6656", hover { color: "#1f3528" } }
-          }
-        }
-      }
+      learn_col: LinkList(heading: "Learn", items: learn)
+      tools_col: LinkList(heading: "Use", items: tools)
+      design_col: LinkList(heading: "Design", items: design)
     }
     fine: Text(content: "v0.7 · the playground runs grapheme-wasm in your browser; no server.", role: "caption") {
-      style { color: "#6d8274", padding: { x: 32 } }
+      style { color: SiteTheme.ink, opacity: 0.8, padding: { x: 32 } }
     }
   }
 }
@@ -343,10 +391,16 @@ view LandingView on Site {
   page: Scroll {
     style { width: fill }
     shell: Column {
-      style { width: fill, align: center, fill: "#f5f2ea" }
+      style { width: fill, align: center, fill: SiteTheme.paper }
       nav: SiteNav
       main: Column {
-        style { width: fill, max: { width: 1216 }, align: stretch, padding: { x: 32 } }
+        style {
+          width: fill
+          max: { width: PAGE_MAX }
+          margin: { x: auto }
+          align: stretch
+          padding: { x: 32 }
+        }
         hero: Hero
         release: ReleaseRun
         refusal: Refusal
@@ -358,7 +412,7 @@ view LandingView on Site {
   }
 }
 
-glyph LandingApp on Site {
+glyph LandingApp on Site theme SiteTheme {
   expose Increment
   LandingView
 }

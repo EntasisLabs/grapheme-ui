@@ -49,7 +49,7 @@
 //! its `columns` prop.
 //!
 //! ```rust
-//! use grapheme_ui::html::{ElementCx, HtmlCatalog, HtmlError, RenderOptions, render_tree_with};
+//! use grapheme_ui::html::{ElementCx, HtmlCatalog, HtmlError, RenderOptions, ThemeBook, render_tree_with};
 //!
 //! fn emit_link(cx: &mut ElementCx) -> Result<(), HtmlError> {
 //!     let href = cx.prop_str("href").unwrap_or("").to_string();
@@ -72,6 +72,7 @@
 //! catalog.register("Link", emit_link);
 //! let _options = RenderOptions {
 //!     catalog,
+//!     themes: ThemeBook::default(),
 //!     ..RenderOptions::default()
 //! };
 //! let _render = render_tree_with;
@@ -94,6 +95,7 @@ mod style_css;
 
 use std::path::Path;
 
+pub use crate::theme::ThemeBook;
 pub use dom::{
     ControlReading, DomEvent, DomPatch, DomStep, HtmlDom, diff_fragments, payload_from_control,
 };
@@ -139,6 +141,9 @@ pub struct RenderOptions {
     pub catalog: HtmlCatalog,
     /// `data-gr-glyph` on the page root. [`render_str`] fills this from the mount.
     pub glyph: Option<String>,
+    /// Author themes. [`render_str`] fills this from the program. Empty when
+    /// the tree was built without a theme block.
+    pub themes: ThemeBook,
 }
 
 impl Default for RenderOptions {
@@ -147,6 +152,7 @@ impl Default for RenderOptions {
             meta: PageMeta::default(),
             catalog: HtmlCatalog::standard(),
             glyph: None,
+            themes: ThemeBook::default(),
         }
     }
 }
@@ -338,11 +344,12 @@ pub fn render_str_with(
     glyph: Option<&str>,
     options: &RenderOptions,
 ) -> Result<HtmlPage, HtmlError> {
-    let snapshot = session::mount_source(source, path, glyph).map_err(HtmlError::Load)?;
+    let mounted = session::open_session(source, path, glyph).map_err(HtmlError::Load)?;
     let mut options = options.clone();
-    options.glyph = Some(snapshot.glyph.clone());
-    let mut page = render_tree_with(&snapshot.tree, &options)?;
-    page.glyph = Some(snapshot.glyph);
+    options.glyph = Some(mounted.snapshot.glyph.clone());
+    options.themes = mounted.themes;
+    let mut page = render_tree_with(&mounted.snapshot.tree, &options)?;
+    page.glyph = Some(mounted.snapshot.glyph);
     Ok(page)
 }
 
@@ -362,7 +369,7 @@ pub fn render_tree(tree: &EvalTree, meta: &PageMeta) -> Result<HtmlPage, HtmlErr
 ///
 /// An unevaluated tree, a missing key, or a rejected `style` block.
 pub fn render_tree_with(tree: &EvalTree, options: &RenderOptions) -> Result<HtmlPage, HtmlError> {
-    let (body, rules, warnings) = emit::render(tree, options.catalog.clone())?;
+    let (body, rules, warnings) = emit::render(tree, options.catalog.clone(), &options.themes)?;
     let html = document::document(&options.meta, options.glyph.as_deref(), &body, &rules);
     Ok(HtmlPage {
         html,
