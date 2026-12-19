@@ -94,9 +94,16 @@ jobs:
         env:
           WGPU_BACKEND: vulkan
           GOLDEN_REQUIRE_SOFTWARE: "1"
-          # lavapipe JITs to the runner's widest SIMD. AVX-512 runners
-          # rasterize the focus-ring edge differently from AVX2 ones.
+          # Mesa 25 already caps lp_native_vector_width at 256, so
+          # LP_NATIVE_VECTOR_WIDTH=256 does not stop an AVX-512 host from
+          # JITing EVEX ops (lp_bld_misc.cpp passes +avx512f from
+          # util_cpu_caps). GALLIUM_OVERRIDE_CPU_CAPS=avx clears has_avx512*
+          # and leaves AVX2 + FMA, the ISA the PNGs match on EPYC 7763.
+          # The width pin stays so a later Mesa that defaults to 512 cannot
+          # widen the vectors under that same cap.
+          GALLIUM_OVERRIDE_CPU_CAPS: avx
           LP_NATIVE_VECTOR_WIDTH: "256"
+          GALLIUM_DUMP_CPU: "1"
         run: cargo test --locked -p grapheme-ui --features capture --test goldens -- --test-threads=1
 
   # Headless grapheme-ui for the browser, plus the WebGPU canvas example.

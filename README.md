@@ -152,7 +152,9 @@ UPDATE_GOLDENS=1 cargo test -p grapheme-ui --test goldens
 
 ```sh
 # Point VK_DRIVER_FILES at the lavapipe ICD first.
-UPDATE_GOLDENS=1 WGPU_BACKEND=vulkan cargo test -p grapheme-ui --features capture --test goldens -- --test-threads=1
+# GALLIUM_OVERRIDE_CPU_CAPS=avx clears AVX-512 and keeps AVX2, so an
+# AVX-512 host rasterizes the same focus-ring fringe as CI.
+UPDATE_GOLDENS=1 WGPU_BACKEND=vulkan GALLIUM_OVERRIDE_CPU_CAPS=avx LP_NATIVE_VECTOR_WIDTH=256 cargo test -p grapheme-ui --features capture --test goldens -- --test-threads=1
 ```
 
 Do not combine `capture` with `desktop` for that run. `desktop` enables Parley, and the goldens are the builtin text engine.

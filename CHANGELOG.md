@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **PNG goldens on AVX-512 lavapipe.** CI sets `GALLIUM_OVERRIDE_CPU_CAPS=avx` (and keeps `LP_NATIVE_VECTOR_WIDTH=256`). Mesa 25 already caps that width at 256, and the JIT still enables AVX-512 from the host CPU caps, so the focus-ring fringe in `counter-after-typing.png` exceeded the channel tolerance of 40 on EPYC 9V45. The override clears `has_avx512*` and leaves AVX2 plus FMA, which is the path the checked-in PNGs match. The tolerance stays 40.
+
 - **Authored link styles.** The default link rule is `:where(a).gr-link`, so it keeps class specificity. It still beats the user-agent underline, and a later `[data-gr-key]` rule wins for `color` and `text-decoration`. Unstyled links stay `--gr-link` and underlined. `-webkit-text-fill-color` follows that colour, including under `prefers-color-scheme: dark`, so a filled link does not keep the system link blue.
 - **Dark landing contrast.** The mark keeps `SiteTheme.ink` behind `SiteTheme.on_ink`. The primary link's hover text uses `on_hover` (`#f5f2ea` in both appearances), so the dark hover fill does not put dark text on a dark button.
 - **Code role.** `Text` with `role: code` is monospace without the inline-code chip. The chip stays on `.gr-markdown :not(pre) > code`.
