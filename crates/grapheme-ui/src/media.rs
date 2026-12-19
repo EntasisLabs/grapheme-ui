@@ -43,6 +43,44 @@ fn href_from_checked(url: String) -> Href {
     Href { url, external }
 }
 
+/// Host of a canonical URL (`grapheme-lang.org` from `https://grapheme-lang.org/`).
+pub(crate) fn site_host(canonical: Option<&str>) -> Option<String> {
+    url_host(canonical?)
+}
+
+/// `true` when `url` is http(s) and its host is not `site_host`.
+///
+/// No site host means the page did not name a canonical origin, so nothing
+/// is marked as leaving the site.
+pub(crate) fn is_offsite(url: &str, site_host: Option<&str>) -> bool {
+    let Some(site) = site_host else {
+        return false;
+    };
+    match url_host(url) {
+        Some(host) => !host.eq_ignore_ascii_case(site),
+        None => false,
+    }
+}
+
+fn url_host(url: &str) -> Option<String> {
+    let lower = url.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))?;
+    let hostport = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let hostport = hostport.rsplit('@').next().unwrap_or("");
+    let host = if let Some(rest) = hostport.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        hostport.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_string())
+    }
+}
+
 fn relative_href(url: &str) -> Option<Href> {
     if url.starts_with("//")
         || url.chars().any(|ch| {
@@ -110,6 +148,15 @@ mod tests {
         assert!(https.external);
         let mail = link_href("mailto:docs@grapheme-lang.org").unwrap();
         assert!(!mail.external);
+        assert!(!is_offsite(
+            "https://grapheme-lang.org/docs",
+            site_host(Some("https://grapheme-lang.org/")).as_deref()
+        ));
+        assert!(is_offsite(
+            "https://github.com/EntasisLabs/grapheme",
+            site_host(Some("https://Grapheme-Lang.org/docs")).as_deref()
+        ));
+        assert!(!is_offsite("https://github.com/EntasisLabs/grapheme", None));
         assert!(link_href("javascript:alert(1)").is_err());
         assert!(link_href("/docs").is_err());
         assert!(link_href("").is_err());

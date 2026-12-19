@@ -220,8 +220,29 @@ body {
 }
 .gr-root > .gr-scroll { max-height: 100vh; }
 /* Class specificity only. :where(a) drops the element, so this still beats the
-   user-agent `a` rule, and a later [data-gr-key] rule wins on the same property. */
-:where(a).gr-link { color: var(--gr-link); text-decoration: underline; }
+   user-agent `a` rule, and a later [data-gr-key] rule wins on the same property.
+   -webkit-text-fill-color follows that color. Under prefers-color-scheme: dark,
+   Chrome otherwise keeps the system link blue on top of an authored color. */
+:where(a).gr-link {
+  color: var(--gr-link);
+  -webkit-text-fill-color: currentColor;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+a.gr-ext::after {
+  content: "";
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-left: 0.28em;
+  vertical-align: 0.08em;
+  background: currentColor;
+  opacity: 0.7;
+  -webkit-mask: var(--gr-ext-icon) center / contain no-repeat;
+  mask: var(--gr-ext-icon) center / contain no-repeat;
+}
 a.gr-link-rich {
   display: inline-flex;
   flex-direction: column;
@@ -274,9 +295,52 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
   font-family: var(--gr-font-code);
   font-size: 13px;
   line-height: 20px;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 2;
   background: var(--gr-code-block);
   color: var(--gr-code-text);
+}
+/* Wrapped continuations hang 2ch past the line's own indent. */
+.gr-ln {
+  display: block;
+  padding-left: calc((var(--gr-in, 0) + 2) * 1ch);
+  text-indent: calc((var(--gr-in, 0) + 2) * -1ch);
+}
+.gr-json-key { color: #cfe0d3; }
+.gr-json-str { color: #f0b48a; }
+.gr-json-num { color: #9ec9f5; }
+.gr-json-lit { color: #e8c38f; }
+@keyframes gr-slide-in {
+  from { transform: translateY(3px); opacity: 0; }
+}
+.gr-trace > .gr-node {
+  animation: gr-slide-in 200ms ease;
+}
+@media (max-width: 600px) {
+  footer.gr-column .gr-grid > .gr-column:first-child {
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(31, 53, 40, 0.14);
+  }
+  footer.gr-column .gr-grid > .gr-column:not(:first-child) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 16px;
+    row-gap: 3px;
+  }
+  footer.gr-column .gr-grid > .gr-column:not(:first-child) > :first-child {
+    flex-basis: 100%;
+  }
+  footer.gr-column .gr-grid > .gr-column:not(:first-child) a {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+}
+@media (max-width: 600px) and (prefers-color-scheme: dark) {
+  footer.gr-column .gr-grid > .gr-column:first-child {
+    border-bottom-color: rgba(236, 232, 223, 0.18);
+  }
 }
 .gr-tok-keyword { color: var(--gr-code-keyword); }
 .gr-tok-type { color: var(--gr-code-type); }
@@ -438,6 +502,7 @@ div.gr-divider::before, div.gr-divider::after {
 @keyframes gr-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .gr-spinner-glyph { animation: none; }
+  .gr-trace > .gr-node { animation: none; }
 }
 "#;
 
@@ -462,6 +527,13 @@ pub(crate) fn document(
     html.push_str("    <meta charset=\"utf-8\">\n");
     html.push_str("    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     html.push_str("    <meta name=\"color-scheme\" content=\"light dark\">\n");
+    if let Some(favicon) = meta
+        .favicon
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+    {
+        push_favicon(&mut html, favicon)?;
+    }
     html.push_str("    <title>");
     html.push_str(&escape_text(&title));
     html.push_str("</title>\n");
@@ -503,10 +575,23 @@ pub(crate) fn document(
     meta_property(&mut html, "og:type", og_type);
     if let Some(image) = meta.og_image.as_deref().filter(|text| !text.is_empty()) {
         meta_property(&mut html, "og:image", image);
+        if let Some(width) = meta.og_image_width {
+            check_image_px("og:image:width", width)?;
+            meta_property(&mut html, "og:image:width", &width.to_string());
+        }
+        if let Some(height) = meta.og_image_height {
+            check_image_px("og:image:height", height)?;
+            meta_property(&mut html, "og:image:height", &height.to_string());
+        }
+        if let Some(alt) = meta.og_image_alt.as_deref().filter(|text| !text.is_empty()) {
+            meta_property(&mut html, "og:image:alt", alt);
+        }
     }
     if let Some(site) = meta.site_name.as_deref().filter(|text| !text.is_empty()) {
         meta_property(&mut html, "og:site_name", site);
     }
+    push_twitter(&mut html, meta, og_title, og_description)?;
+    push_theme_color(&mut html, meta)?;
     html.push_str(&head_elements(&meta.head)?);
     html.push_str("    <style>\n");
     html.push_str(&stylesheet(rules));
@@ -737,11 +822,171 @@ fn resolved_title(meta: &PageMeta, glyph: Option<&str>) -> String {
         .unwrap_or_else(|| "Grapheme".to_string())
 }
 
+fn push_favicon(html: &mut String, href: &str) -> Result<(), super::HtmlError> {
+    let href = href.trim();
+    if !is_favicon_href(href) {
+        return Err(super::HtmlError::render(
+            "favicon must be an http(s) URL or a relative path",
+        ));
+    }
+    html.push_str("    <link rel=\"icon\" href=\"");
+    html.push_str(&escape_attr(href));
+    html.push_str("\">\n");
+    Ok(())
+}
+
+fn is_favicon_href(url: &str) -> bool {
+    if url.is_empty()
+        || url.chars().any(|ch| {
+            ch.is_whitespace() || ch.is_control() || matches!(ch, '"' | '\'' | '<' | '>' | '\\')
+        })
+    {
+        return false;
+    }
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("javascript:")
+        || lower.starts_with("data:")
+        || lower.starts_with("file:")
+        || lower.starts_with("vbscript:")
+    {
+        return false;
+    }
+    if is_http_url(url) {
+        return true;
+    }
+    if url.contains(':') || url.starts_with("//") || url.split('/').any(|part| part == "..") {
+        return false;
+    }
+    true
+}
+
+fn check_image_px(name: &str, value: u32) -> Result<(), super::HtmlError> {
+    if value == 0 {
+        return Err(super::HtmlError::render(format!(
+            "{name} must be a positive pixel count"
+        )));
+    }
+    Ok(())
+}
+
+fn push_twitter(
+    html: &mut String,
+    meta: &PageMeta,
+    og_title: &str,
+    og_description: Option<&str>,
+) -> Result<(), super::HtmlError> {
+    let Some(card) = meta.twitter_card.as_deref().filter(|text| !text.is_empty()) else {
+        return Ok(());
+    };
+    let card = card.trim().to_ascii_lowercase();
+    if !matches!(
+        card.as_str(),
+        "summary" | "summary_large_image" | "app" | "player"
+    ) {
+        return Err(super::HtmlError::render(format!(
+            "twitter:card must be summary, summary_large_image, app, or player, found {card}"
+        )));
+    }
+    meta_name(html, "twitter:card", &card);
+    let title = meta
+        .twitter_title
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .unwrap_or(og_title);
+    meta_name(html, "twitter:title", title);
+    let description = meta
+        .twitter_description
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .or(og_description);
+    if let Some(description) = description {
+        meta_name(html, "twitter:description", description);
+    }
+    let image = meta
+        .twitter_image
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .or(meta.og_image.as_deref().filter(|text| !text.is_empty()));
+    if let Some(image) = image {
+        meta_name(html, "twitter:image", image);
+    }
+    Ok(())
+}
+
+fn push_theme_color(html: &mut String, meta: &PageMeta) -> Result<(), super::HtmlError> {
+    let light = meta
+        .theme_color
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    let dark = meta
+        .theme_color_dark
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    if let Some(color) = light {
+        check_theme_color(color)?;
+    }
+    if let Some(color) = dark {
+        check_theme_color(color)?;
+    }
+    match (light, dark) {
+        (None, None) => {}
+        (Some(color), None) => meta_name(html, "theme-color", color.trim()),
+        (None, Some(color)) => {
+            meta_name_media(
+                html,
+                "theme-color",
+                color.trim(),
+                "(prefers-color-scheme: dark)",
+            );
+        }
+        (Some(light), Some(dark)) => {
+            meta_name_media(
+                html,
+                "theme-color",
+                light.trim(),
+                "(prefers-color-scheme: light)",
+            );
+            meta_name_media(
+                html,
+                "theme-color",
+                dark.trim(),
+                "(prefers-color-scheme: dark)",
+            );
+        }
+    }
+    Ok(())
+}
+
+fn check_theme_color(color: &str) -> Result<(), super::HtmlError> {
+    let color = color.trim();
+    let Some(rest) = color.strip_prefix('#') else {
+        return Err(super::HtmlError::render(
+            "theme-color must be a #rgb or #rrggbb colour",
+        ));
+    };
+    if !matches!(rest.len(), 3 | 6) || !rest.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(super::HtmlError::render(
+            "theme-color must be a #rgb or #rrggbb colour",
+        ));
+    }
+    Ok(())
+}
+
 fn meta_name(html: &mut String, name: &str, content: &str) {
     html.push_str("    <meta name=\"");
     html.push_str(name);
     html.push_str("\" content=\"");
     html.push_str(&escape_attr(content));
+    html.push_str("\">\n");
+}
+
+fn meta_name_media(html: &mut String, name: &str, content: &str, media: &str) {
+    html.push_str("    <meta name=\"");
+    html.push_str(name);
+    html.push_str("\" content=\"");
+    html.push_str(&escape_attr(content));
+    html.push_str("\" media=\"");
+    html.push_str(&escape_attr(media));
     html.push_str("\">\n");
 }
 
@@ -771,7 +1016,9 @@ fn theme_css() -> String {
         ..UiTheme::default()
     };
     let fonts = UiTheme::default();
-    let mut css = String::from(":root {\n  color-scheme: light dark;\n");
+    let mut css = String::from(
+        ":root {\n  color-scheme: light dark;\n  --gr-ext-icon: url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9 9 3M4.5 3H9v4.5'/%3E%3C/svg%3E\");\n",
+    );
     for var in THEME_VARS {
         css.push_str("  --gr-");
         css.push_str(var.name);
@@ -801,8 +1048,13 @@ fn theme_css() -> String {
 }
 
 fn font_stack(family: &str, code: bool) -> String {
+    // IBM Plex is the document face grapheme-lang.org loads. A page that does
+    // not fetch it skips the missing family and paints the next one (Inter,
+    // or the mono fallback). Text that never sets `font` then matches the
+    // loaded face instead of staying on Inter.
     if code || family.eq_ignore_ascii_case("monospace") {
-        return "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace".to_string();
+        return "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+            .to_string();
     }
     let family = if family
         .chars()
@@ -813,7 +1065,7 @@ fn font_stack(family: &str, code: bool) -> String {
     } else {
         "Inter"
     };
-    format!("{family}, system-ui, sans-serif")
+    format!("\"IBM Plex Sans\", {family}, system-ui, sans-serif")
 }
 
 fn typography_css(theme: &UiTheme) -> String {
@@ -976,5 +1228,66 @@ mod tests {
         let err = normalize_head_link(r#"<link rel="stylesheet" href="javascript:alert(1)">"#)
             .unwrap_err();
         assert!(err.to_string().contains("http(s)"), "{err}");
+    }
+
+    #[test]
+    fn social_tags_favicon_theme_color_and_the_plex_stack() {
+        let meta = PageMeta {
+            title: Some("Grapheme".into()),
+            description: Some("A language".into()),
+            og_image: Some("https://grapheme-lang.org/og.png".into()),
+            og_image_width: Some(1200),
+            og_image_height: Some(630),
+            og_image_alt: Some("Grapheme card".into()),
+            twitter_card: Some("summary_large_image".into()),
+            theme_color: Some("#1f3528".into()),
+            theme_color_dark: Some("#141a16".into()),
+            favicon: Some("favicon.svg".into()),
+            ..PageMeta::default()
+        };
+        let html = document(&meta, None, "", "").unwrap();
+        assert!(html.contains("<link rel=\"icon\" href=\"favicon.svg\">"));
+        assert!(html.contains("property=\"og:image:width\" content=\"1200\""));
+        assert!(html.contains("property=\"og:image:height\" content=\"630\""));
+        assert!(html.contains("property=\"og:image:alt\" content=\"Grapheme card\""));
+        assert!(html.contains("name=\"twitter:card\" content=\"summary_large_image\""));
+        assert!(html.contains("name=\"twitter:title\" content=\"Grapheme\""));
+        assert!(html.contains("name=\"twitter:description\" content=\"A language\""));
+        assert!(
+            html.contains("name=\"twitter:image\" content=\"https://grapheme-lang.org/og.png\"")
+        );
+        assert!(html.contains(
+            "name=\"theme-color\" content=\"#1f3528\" media=\"(prefers-color-scheme: light)\""
+        ));
+        assert!(html.contains(
+            "name=\"theme-color\" content=\"#141a16\" media=\"(prefers-color-scheme: dark)\""
+        ));
+        let css = stylesheet("");
+        assert!(
+            css.contains("\"IBM Plex Sans\", Inter, system-ui, sans-serif"),
+            "{css}"
+        );
+        assert!(css.contains(
+            "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+        ));
+    }
+
+    #[test]
+    fn favicon_theme_color_and_twitter_card_reject_unsafe_values() {
+        let mut meta = PageMeta {
+            favicon: Some("javascript:alert(1)".into()),
+            ..PageMeta::default()
+        };
+        assert!(document(&meta, None, "", "").is_err());
+        meta.favicon = None;
+        meta.theme_color = Some("blue".into());
+        assert!(document(&meta, None, "", "").is_err());
+        meta.theme_color = None;
+        meta.twitter_card = Some("feed".into());
+        assert!(document(&meta, None, "", "").is_err());
+        meta.twitter_card = None;
+        meta.og_image = Some("https://grapheme-lang.org/og.png".into());
+        meta.og_image_width = Some(0);
+        assert!(document(&meta, None, "", "").is_err());
     }
 }

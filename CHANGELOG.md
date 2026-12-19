@@ -10,15 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Head links.** `PageMeta.head` and `grapheme-ui html --head` (repeatable) write one `<link>` into `<head>` before the stylesheet. Allowed relations are `stylesheet`, `preconnect`, `preload`, and `dns-prefetch`, each with an `http` or `https` href. `scripts/site-build.sh` uses it to load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts. `font` in `style { }` still only sets `font-family`.
+- **Page meta for the landing card.** `PageMeta` and `grapheme-ui html` accept `--favicon`, `--og-image-width`, `--og-image-height`, `--og-image-alt`, `--twitter-card` (title, description, and image default to the Open Graph values), and `--theme-color` / `--theme-color-dark`. `scripts/site-build.sh` writes the same tags as grapheme-lang.org and copies `examples/site/favicon.svg`.
+- **Landmark tags from node keys.** A `Column`, `Row`, `Grid`, `Stack`, or `Scroll` whose own key is `header`, `nav`, `main`, `footer`, or `section` is that HTML element, without `role="group"`. `section_<name>` is also a section, so several sections can share a parent (a view call replaces the callee root's key). Other boxes stay `div`s. `Text` roles are unchanged (`title` is still `h1`, `heading` is still `h2`).
 
 ### Changed
 
-- **Landing page.** `examples/site/landing.gr` no longer includes the counter demo. That section is not on grapheme-lang.org. The live counter stays `examples/hydrate` and `examples/counter`.
+- **Document font.** HTML tries IBM Plex Sans before Inter, and IBM Plex Mono before `ui-monospace`. A page that does not load the face still paints the next family. Text and links that do not set `font` then use the face the landing build loads.
+- **Code lines.** `CodeBlock` and fenced markdown wrap with `pre-wrap`. Each source line is a `gr-ln` span whose `--gr-in` is the leading spaces, so a wrapped continuation hangs two characters past that indent.
+- **JSON in a code role.** A `Text` with `role: code` whose content is a JSON value is coloured: keys `#cfe0d3`, strings `#f0b48a`, numbers `#9ec9f5`, literals `#e8c38f`. Other code text stays one colour.
+- **Off-site links.** When the page has a canonical URL, an `http`/`https` link on another host gets `gr-ext` and the external-link arrow. Same-site links do not.
+- **Footer at 600px.** A `footer` whose grid's later columns are link groups lays those groups out inline, with a divider under the brand column. `examples/site/landing.gr` breaks the footer at 800px and 600px.
+- **Trace rows.** Direct children of a node keyed `trace` use a 200ms slide-in. `prefers-reduced-motion` turns it off.
+- **Landing page.** `examples/site/landing.gr` no longer includes the counter demo. That section is not on grapheme-lang.org. The live counter stays `examples/hydrate` and `examples/counter`. The footer breaks at 800px and 600px, and the page uses `header`, `nav`, `main`, `section`, and `footer`.
 - **WebGL2 fallback in `examples/web`.** rndr crates are 0.9.1. The browser example builds `rndr_render` with the `webgl` feature and calls `run` when WebGPU is missing and a WebGL2 context exists. No adapter at all is still `CanvasError::NoAdapter` and does not enter the runner.
 
 ### Fixed
 
-- **Authored link styles.** The default link rule is `:where(a).gr-link`, so it keeps class specificity. It still beats the user-agent underline, and a later `[data-gr-key]` rule wins for `color` and `text-decoration`. Unstyled links stay `--gr-link` and underlined.
+- **Authored link styles.** The default link rule is `:where(a).gr-link`, so it keeps class specificity. It still beats the user-agent underline, and a later `[data-gr-key]` rule wins for `color` and `text-decoration`. Unstyled links stay `--gr-link` and underlined. `-webkit-text-fill-color` follows that colour, including under `prefers-color-scheme: dark`, so a filled link does not keep the system link blue.
+- **Dark landing contrast.** The mark keeps `SiteTheme.ink` behind `SiteTheme.on_ink`. The primary link's hover text uses `on_hover` (`#f5f2ea` in both appearances), so the dark hover fill does not put dark text on a dark button.
 - **Code role.** `Text` with `role: code` is monospace without the inline-code chip. The chip stays on `.gr-markdown :not(pre) > code`.
 
 ## [0.5.0] - 2026-12-18

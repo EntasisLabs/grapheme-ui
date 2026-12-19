@@ -103,12 +103,15 @@ pub use emit::ElementCx;
 use grapheme_runtime::EvalTree;
 pub use live::HtmlSession;
 
-/// Page `<title>`, description, canonical URL, Open Graph tags, and extra
-/// `<head>` links.
+/// Page `<title>`, description, canonical URL, Open Graph and Twitter tags,
+/// and extra `<head>` links.
 ///
 /// Absent description, canonical, image, and site name are omitted. `og:title`
 /// defaults to the document title, `og:description` to the description,
-/// `og:url` to the canonical URL, and `og:type` to `website`.
+/// `og:url` to the canonical URL, and `og:type` to `website`. `og:image:width`,
+/// `og:image:height`, and `og:image:alt` are omitted until set, and only when
+/// an image is set. A `twitter:card` emits title, description, and image,
+/// defaulting to those Open Graph values. `theme-color` is omitted until set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageMeta {
     /// Document title. The glyph name is used when this is absent.
@@ -125,12 +128,36 @@ pub struct PageMeta {
     pub og_description: Option<String>,
     /// `og:image`. Omitted when absent.
     pub og_image: Option<String>,
+    /// `og:image:width`, in pixels. Emitted only with [`Self::og_image`].
+    pub og_image_width: Option<u32>,
+    /// `og:image:height`, in pixels. Emitted only with [`Self::og_image`].
+    pub og_image_height: Option<u32>,
+    /// `og:image:alt`. Emitted only with [`Self::og_image`].
+    pub og_image_alt: Option<String>,
     /// `og:url`. Defaults to [`Self::canonical`].
     pub og_url: Option<String>,
     /// `og:type`. Default `website`.
     pub og_type: Option<String>,
     /// `og:site_name`. Omitted when absent.
     pub site_name: Option<String>,
+    /// `twitter:card` (`summary`, `summary_large_image`, `app`, or `player`).
+    ///
+    /// When set, `twitter:title` defaults to the Open Graph title,
+    /// `twitter:description` to the description, and `twitter:image` to
+    /// `og:image`.
+    pub twitter_card: Option<String>,
+    /// `twitter:title`. Defaults to the Open Graph title when [`Self::twitter_card`] is set.
+    pub twitter_title: Option<String>,
+    /// `twitter:description`. Defaults to the Open Graph description.
+    pub twitter_description: Option<String>,
+    /// `twitter:image`. Defaults to [`Self::og_image`].
+    pub twitter_image: Option<String>,
+    /// `meta name="theme-color"`. A `#rgb` or `#rrggbb` colour.
+    pub theme_color: Option<String>,
+    /// `theme-color` under `prefers-color-scheme: dark`.
+    pub theme_color_dark: Option<String>,
+    /// `link rel="icon"`. An `http`/`https` URL or a relative path.
+    pub favicon: Option<String>,
     /// `<link>` elements written into `<head>` before the stylesheet, in order.
     ///
     /// Each entry is one void `<link>` with an `http` or `https` `href`
@@ -378,7 +405,12 @@ pub fn render_tree(tree: &EvalTree, meta: &PageMeta) -> Result<HtmlPage, HtmlErr
 ///
 /// An unevaluated tree, a missing key, or a rejected `style` block.
 pub fn render_tree_with(tree: &EvalTree, options: &RenderOptions) -> Result<HtmlPage, HtmlError> {
-    let (body, rules, warnings) = emit::render(tree, options.catalog.clone(), &options.themes)?;
+    let (body, rules, warnings) = emit::render(
+        tree,
+        options.catalog.clone(),
+        &options.themes,
+        options.meta.canonical.as_deref(),
+    )?;
     let html = document::document(&options.meta, options.glyph.as_deref(), &body, &rules)?;
     Ok(HtmlPage {
         html,

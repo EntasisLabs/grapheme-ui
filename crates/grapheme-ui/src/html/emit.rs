@@ -41,10 +41,12 @@ struct Writer {
     ids: HashSet<String>,
     keys: HashSet<String>,
     catalog: HtmlCatalog,
+    /// Canonical host, when the page named one. Off-site links use it.
+    site_host: Option<String>,
 }
 
 impl Writer {
-    fn new(catalog: HtmlCatalog) -> Self {
+    fn new(catalog: HtmlCatalog, site_host: Option<String>) -> Self {
         Self {
             body: String::new(),
             rules: String::new(),
@@ -52,6 +54,7 @@ impl Writer {
             ids: HashSet::new(),
             keys: HashSet::new(),
             catalog,
+            site_host,
         }
     }
 
@@ -147,6 +150,21 @@ impl<'a> ElementCx<'a> {
     /// Action id bound to `event`, including its epoch.
     pub fn event_id(&self, event: &str) -> Option<&str> {
         self.node().event_id(self.tree, event)
+    }
+
+    /// Canonical host from the page meta, when one was set.
+    pub(crate) fn site_host(&self) -> Option<&str> {
+        self.writer.site_host.as_deref()
+    }
+
+    /// Markup written inside the open tag, without an extra newline.
+    ///
+    /// [`Self::write_unescaped`] indents, which would become leading
+    /// whitespace inside `whitespace: pre`.
+    pub(crate) fn write_inline(&mut self, html: &str) -> Result<(), HtmlError> {
+        self.ensure_open()?;
+        self.writer.body.push_str(html);
+        Ok(())
     }
 
     /// Extra class token, such as `gr-button-primary`.
@@ -465,11 +483,12 @@ pub(crate) fn render(
     tree: &EvalTree,
     catalog: HtmlCatalog,
     themes: &crate::theme::ThemeBook,
+    canonical: Option<&str>,
 ) -> Result<(String, String, Vec<HtmlWarning>), HtmlError> {
     if !tree.is_evaluated() {
         return Err(HtmlError::render("view tree was not evaluated"));
     }
-    let mut writer = Writer::new(catalog);
+    let mut writer = Writer::new(catalog, crate::media::site_host(canonical));
     emit_node(
         &mut writer,
         tree,

@@ -9,7 +9,7 @@
 //! [`super::ElementCx::write_unescaped`].
 
 use super::format::{format_num, px};
-use super::paint::{highlight_html, open_code};
+use super::paint::{highlight_json_html, highlight_lines, open_code};
 use super::{ElementCx, HtmlError};
 use crate::media::{self, ImageLoc};
 
@@ -63,22 +63,52 @@ fn emit_row(cx: &mut ElementCx) -> Result<(), HtmlError> {
 }
 
 fn emit_stack(cx: &mut ElementCx) -> Result<(), HtmlError> {
-    cx.attr("role", "group");
-    cx.open("div")?;
-    cx.children()?;
-    cx.close()
+    open_group(cx)
 }
 
 fn emit_flex_group(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    open_group(cx)
+}
+
+/// A layout box. The node's own key, when it is `header`, `nav`, `main`,
+/// `footer`, or `section`, is the HTML element. Those names are already how
+/// a view names its nodes. Anything else stays a `div` with `role="group"`.
+fn open_group(cx: &mut ElementCx) -> Result<(), HtmlError> {
     if let Some(label) = owned_prop(cx, "label")
         && !label.trim().is_empty()
     {
         cx.attr("aria-label", &label);
     }
-    cx.attr("role", "group");
-    cx.open("div")?;
+    let tag = landmark_tag(cx.key()).unwrap_or("div");
+    if tag == "div" {
+        cx.attr("role", "group");
+    }
+    if key_name(cx.key()) == "trace" {
+        cx.class("gr-trace");
+    }
+    cx.open(tag)?;
     cx.children()?;
     cx.close()
+}
+
+fn key_name(key: &str) -> &str {
+    key.rsplit('/').next().unwrap_or(key)
+}
+
+fn landmark_tag(key: &str) -> Option<&'static str> {
+    let name = key_name(key);
+    match name {
+        "header" => Some("header"),
+        "nav" => Some("nav"),
+        "main" => Some("main"),
+        "footer" => Some("footer"),
+        "section" => Some("section"),
+        // A view call replaces the callee root's key, so two sections under
+        // one parent cannot both be named `section`. `section_hero` is still
+        // a section.
+        _ if name.starts_with("section_") && name.len() > "section_".len() => Some("section"),
+        _ => None,
+    }
 }
 
 fn emit_spacer(cx: &mut ElementCx) -> Result<(), HtmlError> {
@@ -102,7 +132,13 @@ fn emit_text(cx: &mut ElementCx) -> Result<(), HtmlError> {
     }
     let content = cx.prop_text("content").unwrap_or_default();
     cx.open(tag)?;
-    cx.text(&content)?;
+    if text_role == "code"
+        && let Some(html) = highlight_json_html(&content)
+    {
+        cx.write_inline(&html)?;
+    } else {
+        cx.text(&content)?;
+    }
     cx.close()
 }
 
@@ -419,10 +455,7 @@ fn emit_avatar(cx: &mut ElementCx) -> Result<(), HtmlError> {
 }
 
 fn emit_scroll(cx: &mut ElementCx) -> Result<(), HtmlError> {
-    cx.attr("role", "group");
-    cx.open("div")?;
-    cx.children()?;
-    cx.close()
+    open_group(cx)
 }
 
 fn emit_link(cx: &mut ElementCx) -> Result<(), HtmlError> {
@@ -433,6 +466,9 @@ fn emit_link(cx: &mut ElementCx) -> Result<(), HtmlError> {
             cx.attr("href", &href.url);
             if href.external {
                 cx.attr("rel", "noopener");
+                if crate::media::is_offsite(&href.url, cx.site_host()) {
+                    cx.class("gr-ext");
+                }
             }
         }
         Err(message) => cx.warn(message),
@@ -462,10 +498,7 @@ fn emit_grid(cx: &mut ElementCx) -> Result<(), HtmlError> {
         }
     };
     cx.declare("grid-template-columns", &template)?;
-    cx.attr("role", "group");
-    cx.open("div")?;
-    cx.children()?;
-    cx.close()
+    open_group(cx)
 }
 
 fn template_columns(weights: &[f64]) -> String {
@@ -504,7 +537,7 @@ fn emit_code_block(cx: &mut ElementCx) -> Result<(), HtmlError> {
     }
     let mut block = String::from("\n<pre>");
     block.push_str(&open_code(language));
-    block.push_str(&highlight_html(&code, language));
+    block.push_str(&highlight_lines(&code, language));
     block.push_str("</code></pre>");
     cx.write_unescaped(&block)?;
     cx.close()
