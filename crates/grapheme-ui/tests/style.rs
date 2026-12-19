@@ -213,3 +213,67 @@ glyph App on S theme Ink { V }
     let (_, stacked) = side_by_side(&mut ui);
     assert!(stacked, "below(400) stacks the row under 320px");
 }
+
+#[test]
+fn responsive_visible_toggles_hidden_on_native() {
+    let program = r#"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            bar: Row {
+                menu: Button(label: "Menu") {
+                    on click: Keep
+                    style {
+                        visible: false
+                        below(720) { visible: true }
+                    }
+                }
+                nav: Row {
+                    style {
+                        below(720) { visible: false }
+                    }
+                    Text(content: "Docs")
+                }
+            }
+        }
+        glyph App on S { V }
+    "#;
+    let mut ui =
+        Harness::mount_in(program, Some("App"), rndr_core::Viewport::new(900.0, 800.0)).unwrap();
+    ui.settle().unwrap();
+    let hidden_state = |ui: &mut Harness| {
+        ui.with_surface(|surface, world| {
+            let nodes = surface.projected_nodes(world);
+            let menu = nodes
+                .iter()
+                .find(|node| node.key.ends_with("/menu"))
+                .unwrap()
+                .entity;
+            let nav = nodes
+                .iter()
+                .find(|node| node.key.ends_with("/nav"))
+                .unwrap()
+                .entity;
+            (
+                world.has::<rndr_core::Hidden>(menu),
+                world.has::<rndr_core::Hidden>(nav),
+            )
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        hidden_state(&mut ui),
+        (true, false),
+        "900px hides menu and shows nav"
+    );
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(600.0, 800.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+    assert_eq!(
+        hidden_state(&mut ui),
+        (false, true),
+        "below(720) shows menu and hides nav"
+    );
+}

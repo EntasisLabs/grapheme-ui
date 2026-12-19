@@ -111,7 +111,28 @@ fn landing_page_renders_the_production_sections() {
         "footer breakpoints are 800 and 600, not 900 and 560"
     );
     assert!(html.contains("max-width: 800px"));
+    assert!(html.contains("max-width: 720px"));
     assert!(html.contains("max-width: 600px"));
+    assert!(
+        html.contains("clamp(1.75rem, 3vw, 2.5rem)"),
+        "hero headline uses fluid clamp()"
+    );
+    assert!(
+        html.contains("clamp(1rem, 4vw, 3rem)"),
+        "page gutters use fluid clamp()"
+    );
+    assert!(
+        html.contains("calc(100vh - 3.5rem - 5rem)"),
+        "main min-height uses fluid length arithmetic"
+    );
+    assert!(
+        html.contains("data-gr-target-click=\"ToggleMenu\""),
+        "mobile menu button binds ToggleMenu"
+    );
+    assert!(
+        html.contains("display: none"),
+        "responsive visible emits display: none"
+    );
     assert!(html.contains(" gr-ext\""), "off-site links carry the arrow");
     assert!(
         !html[html.find("href=\"https://grapheme-lang.org/docs").unwrap()

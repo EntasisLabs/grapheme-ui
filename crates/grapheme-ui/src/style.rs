@@ -5,15 +5,18 @@
 //! is the only place those names become rndr types. It does not parse Grapheme.
 
 use crate::error::GraphemeUiError;
-use grapheme_runtime::eval_tree::{StyleLength, StyleMargin, ThemePaint};
+use grapheme_runtime::eval_tree::{
+    FluidLength, FluidMarginEdge, LengthUnit, StyleLength, StyleMargin, ThemePaint,
+};
 use grapheme_runtime::{
     Color as AuthoredColor, EvalTree, PropValue, StyleEdges, StyleNumber, StylePadding, StyleSize,
     StyleSlots, StyleWeight,
 };
 use rndr_core::{
-    Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Input, Items, Justify,
-    Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Sticky, TextOverflow,
-    TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed, system_appearance,
+    Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Hidden, Input, Items,
+    Justify, Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Sticky,
+    TextOverflow, TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed,
+    system_appearance,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
 
@@ -111,6 +114,7 @@ pub(crate) struct Style {
     disabled: Option<Paint>,
     direction: Option<Axis>,
     wrap: Option<bool>,
+    visible: Option<bool>,
     /// `position: sticky` inset. `None` leaves the element in flow.
     sticky_top: Option<f32>,
     radius: Option<f32>,
@@ -366,6 +370,18 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
         && let Some(layout) = world.get_mut::<Layout>(entity)
     {
         layout.height = height;
+    }
+    match style.visible {
+        Some(false) => world.insert(entity, Hidden),
+        Some(true) => {
+            if world.has::<Hidden>(entity) {
+                world.remove::<Hidden>(entity);
+            }
+        }
+        None if mentions(&full, |item| item.visible.is_some()) && world.has::<Hidden>(entity) => {
+            world.remove::<Hidden>(entity);
+        }
+        None => {}
     }
     match style.wrap {
         Some(true) => world.insert(
@@ -635,6 +651,9 @@ fn overlay(base: &mut Style, over: &Style) {
     if over.wrap.is_some() {
         base.wrap = over.wrap;
     }
+    if over.visible.is_some() {
+        base.visible = over.visible;
+    }
     if over.sticky_top.is_some() {
         base.sticky_top = over.sticky_top;
     }
@@ -848,26 +867,75 @@ fn from_slots(
     text_role: Option<&str>,
 ) -> Result<Style, GraphemeUiError> {
     let mut style = Style::default();
-    if let Some(width) = slots.width {
+    if let Some(width) = &slots.fluid.width {
+        style.width = Some(Size::Px(fluid_px(width)?));
+    } else if let Some(width) = slots.width {
         style.width = Some(size_of("width", width)?);
     }
-    if let Some(height) = slots.height {
+    if let Some(height) = &slots.fluid.height {
+        style.height = Some(Size::Px(fluid_px(height)?));
+    } else if let Some(height) = slots.height {
         style.height = Some(size_of("height", height)?);
     }
-    if let Some(min) = slots.min {
+    if let Some(min) = &slots.fluid.min {
+        if min.width.is_none() && min.height.is_none() {
+            return Err(GraphemeUiError::Unsupported(
+                "style property 'min' needs width, height, or both".to_string(),
+            ));
+        }
+        style.min_width = min.width.as_ref().map(fluid_px).transpose()?;
+        style.min_height = min.height.as_ref().map(fluid_px).transpose()?;
+    } else if let Some(min) = slots.min {
         let (width, height) = edges_of("min", min)?;
         style.min_width = width;
         style.min_height = height;
     }
-    if let Some(max) = slots.max {
+    if let Some(max) = &slots.fluid.max {
+        if max.width.is_none() && max.height.is_none() {
+            return Err(GraphemeUiError::Unsupported(
+                "style property 'max' needs width, height, or both".to_string(),
+            ));
+        }
+        style.max_width = max.width.as_ref().map(fluid_px).transpose()?;
+        style.max_height = max.height.as_ref().map(fluid_px).transpose()?;
+    } else if let Some(max) = slots.max {
         let (width, height) = edges_of("max", max)?;
         style.max_width = width;
         style.max_height = height;
     }
-    if let Some(padding) = slots.padding {
+    if let Some(padding) = &slots.fluid.padding {
+        style.padding = Some(Edges {
+            top: padding
+                .top
+                .as_ref()
+                .map(fluid_px)
+                .transpose()?
+                .unwrap_or(0.0),
+            right: padding
+                .right
+                .as_ref()
+                .map(fluid_px)
+                .transpose()?
+                .unwrap_or(0.0),
+            bottom: padding
+                .bottom
+                .as_ref()
+                .map(fluid_px)
+                .transpose()?
+                .unwrap_or(0.0),
+            left: padding
+                .left
+                .as_ref()
+                .map(fluid_px)
+                .transpose()?
+                .unwrap_or(0.0),
+        });
+    } else if let Some(padding) = slots.padding {
         style.padding = Some(padding_of(padding)?);
     }
-    if let Some(gap) = slots.gap {
+    if let Some(gap) = &slots.fluid.gap {
+        style.gap = Some(fluid_px(gap)?);
+    } else if let Some(gap) = slots.gap {
         style.gap = Some(length_of("gap", gap)?);
     }
     if let Some(align) = slots.align {
@@ -896,10 +964,14 @@ fn from_slots(
             ..Style::default()
         };
         box_fields(&mut over, tree, &item.style, themes, text_role)?;
-        if let Some(width) = item.style.width {
+        if let Some(width) = &item.style.fluid.width {
+            over.width = Some(Size::Px(fluid_px(width)?));
+        } else if let Some(width) = item.style.width {
             over.width = Some(size_of("width", width)?);
         }
-        if let Some(height) = item.style.height {
+        if let Some(height) = &item.style.fluid.height {
+            over.height = Some(Size::Px(fluid_px(height)?));
+        } else if let Some(height) = item.style.height {
             over.height = Some(size_of("height", height)?);
         }
         style.below.push(Break {
@@ -931,15 +1003,22 @@ fn box_fields(
     if let Some(wrap) = slots.wrap {
         style.wrap = Some(wrap);
     }
+    if let Some(visible) = slots.visible {
+        style.visible = Some(visible);
+    }
     if let Some(position) = slots.position {
         match tree.resolve(position) {
             "static" => style.sticky_top = None,
             "sticky" => {
-                let top = slots
-                    .top
-                    .map(|top| length_of("top", top))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let top = if let Some(top) = &slots.fluid.top {
+                    fluid_px(top)?
+                } else {
+                    slots
+                        .top
+                        .map(|top| length_of("top", top))
+                        .transpose()?
+                        .unwrap_or(0.0)
+                };
                 style.sticky_top = Some(top);
             }
             other => {
@@ -948,13 +1027,26 @@ fn box_fields(
                 )));
             }
         }
+    } else if let Some(top) = &slots.fluid.top {
+        style.sticky_top = Some(fluid_px(top)?);
     } else if let Some(top) = slots.top {
         style.sticky_top = Some(length_of("top", top)?);
     }
-    if let Some(radius) = slots.radius {
+    if let Some(radius) = &slots.fluid.radius {
+        style.radius = Some(fluid_px(radius)?);
+    } else if let Some(radius) = slots.radius {
         style.radius = Some(length_of("radius", radius)?);
     }
-    if let Some(border) = &slots.border {
+    if let Some(border) = &slots.fluid.border {
+        style.border_width = Some(fluid_px(&border.width)?);
+        style.border_color = Some(paint_color(
+            "border",
+            tree,
+            border.color.as_ref(),
+            border.theme.as_ref(),
+            themes,
+        )?);
+    } else if let Some(border) = &slots.border {
         style.border_width = Some(length_of("border", border.width)?);
         style.border_color = Some(paint_color(
             "border",
@@ -973,7 +1065,10 @@ fn box_fields(
         }
         style.opacity = Some(value as f32);
     }
-    if let Some(margin) = slots.margin {
+    if let Some(margin) = &slots.fluid.margin {
+        style.margin_x_auto = matches!(margin.left, Some(FluidMarginEdge::Auto))
+            || matches!(margin.right, Some(FluidMarginEdge::Auto));
+    } else if let Some(margin) = slots.margin {
         style.margin_x_auto = matches!(margin.left, Some(StyleLength::Auto))
             || matches!(margin.right, Some(StyleLength::Auto));
         margin_padding(margin)?;
@@ -1021,7 +1116,13 @@ fn box_fields(
             }
         });
     }
-    if let Some(size) = slots.size {
+    if let Some(size) = &slots.fluid.size {
+        let size = fluid_px(size)?;
+        style.paint.font_size = Some(size);
+        if slots.line_height.is_none() {
+            style.line_ratio = Some(crate::type_scale::role_line_ratio(text_role));
+        }
+    } else if let Some(size) = slots.size {
         let size = length_of("size", size)?;
         style.paint.font_size = Some(size);
         if slots.line_height.is_none() {
@@ -1100,7 +1201,9 @@ fn paint_of(
             themes,
         )?);
     }
-    if let Some(size) = slots.size {
+    if let Some(size) = &slots.fluid.size {
+        paint.font_size = Some(fluid_px(size)?);
+    } else if let Some(size) = slots.size {
         paint.font_size = Some(length_of("size", size)?);
     }
     if let Some(weight) = slots.weight {
@@ -1128,18 +1231,77 @@ fn state_paint(
 
 fn state_has_layout(slots: &StyleSlots) -> bool {
     slots.width.is_some()
+        || slots.fluid.width.is_some()
         || slots.height.is_some()
+        || slots.fluid.height.is_some()
         || slots.gap.is_some()
+        || slots.fluid.gap.is_some()
         || slots.padding.is_some()
+        || slots.fluid.padding.is_some()
         || slots.direction.is_some()
         || slots.wrap.is_some()
+        || slots.visible.is_some()
         || slots.position.is_some()
         || slots.radius.is_some()
+        || slots.fluid.radius.is_some()
         || slots.border.is_some()
+        || slots.fluid.border.is_some()
         || slots.margin.is_some()
+        || slots.fluid.margin.is_some()
         || slots.font.is_some()
         || slots.decoration.is_some()
         || slots.opacity.is_some()
+}
+
+fn fluid_px(length: &FluidLength) -> Result<f32, GraphemeUiError> {
+    let val = eval_fluid_f64(length)?;
+    Ok(val.max(0.0) as f32)
+}
+
+fn eval_fluid_f64(length: &FluidLength) -> Result<f64, GraphemeUiError> {
+    match length {
+        FluidLength::Unit { value, unit } => {
+            let v = value.as_f64();
+            if !v.is_finite() {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style length expects a finite number, found {v}"
+                )));
+            }
+            Ok(match unit {
+                LengthUnit::Px => v,
+                LengthUnit::Rem | LengthUnit::Em => v * 16.0,
+                LengthUnit::Vw => v * 8.0,
+                LengthUnit::Vh => v * 6.0,
+                LengthUnit::Ch => v * 8.8,
+            })
+        }
+        FluidLength::Clamp {
+            min,
+            preferred,
+            max,
+        } => {
+            let lo = eval_fluid_f64(min)?;
+            let pref = eval_fluid_f64(preferred)?;
+            let hi = eval_fluid_f64(max)?;
+            Ok(pref.min(hi).max(lo))
+        }
+        FluidLength::Min(args) => {
+            let mut best = f64::INFINITY;
+            for arg in args {
+                best = best.min(eval_fluid_f64(arg)?);
+            }
+            Ok(best)
+        }
+        FluidLength::Max(args) => {
+            let mut best = f64::NEG_INFINITY;
+            for arg in args {
+                best = best.max(eval_fluid_f64(arg)?);
+            }
+            Ok(best)
+        }
+        FluidLength::Add { left, right } => Ok(eval_fluid_f64(left)? + eval_fluid_f64(right)?),
+        FluidLength::Sub { left, right } => Ok(eval_fluid_f64(left)? - eval_fluid_f64(right)?),
+    }
 }
 
 fn size_of(prop: &str, size: StyleSize) -> Result<Size, GraphemeUiError> {

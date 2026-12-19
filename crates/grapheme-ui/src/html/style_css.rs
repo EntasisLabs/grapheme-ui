@@ -4,7 +4,10 @@
 //! padding, gap, align, justify, theme roles, and paint-only interaction
 //! states. A state that sets no paint is an error, the same as a mount.
 
-use grapheme_runtime::eval_tree::{StyleBorder, StyleLength, StyleMargin, ThemePaint};
+use grapheme_runtime::eval_tree::{
+    FluidBorder, FluidEdges, FluidLength, FluidMargin, FluidMarginEdge, FluidPadding, StyleBorder,
+    StyleLength, StyleMargin, ThemePaint,
+};
 use grapheme_runtime::{
     Color as AuthoredColor, EvalNode, EvalTree, PropValue, StyleNumber, StylePadding, StyleSize,
     StyleSlots, StyleWeight,
@@ -37,6 +40,7 @@ pub(crate) fn read_style(
     node: &EvalNode,
     parent: ParentAxis,
     text_role: Option<&str>,
+    default_display: &str,
 ) -> Result<NodeStyle, HtmlError> {
     let Some(value) = node.prop(tree, "style") else {
         return Ok(NodeStyle::default());
@@ -47,7 +51,7 @@ pub(crate) fn read_style(
     let Some(slots) = value.as_style() else {
         return Err(HtmlError::render("style must be an object"));
     };
-    from_slots(tree, slots, parent, text_role)
+    from_slots(tree, slots, parent, text_role, default_display)
 }
 
 fn from_slots(
@@ -55,30 +59,31 @@ fn from_slots(
     slots: &StyleSlots,
     parent: ParentAxis,
     text_role: Option<&str>,
+    default_display: &str,
 ) -> Result<NodeStyle, HtmlError> {
     let mut style = NodeStyle::default();
-    layout_decls(&mut style.rest, tree, slots, parent, false)?;
-    if slots.gap.is_some() {
+    layout_decls(&mut style.rest, tree, slots, parent, false, default_display)?;
+    if slots.gap.is_some() || slots.fluid.gap.is_some() {
         style.gap_set = true;
     }
     style.rest.extend(paint_decls(tree, slots, text_role)?);
     if let Some(hover) = &slots.hover {
-        style.hover = state_decls("hover", tree, hover, text_role)?;
+        style.hover = state_decls("hover", tree, hover, text_role, default_display)?;
     }
     if let Some(pressed) = &slots.pressed {
-        style.pressed = state_decls("pressed", tree, pressed, text_role)?;
+        style.pressed = state_decls("pressed", tree, pressed, text_role, default_display)?;
     }
     if let Some(focused) = &slots.focused {
-        style.focused = state_decls("focused", tree, focused, text_role)?;
+        style.focused = state_decls("focused", tree, focused, text_role, default_display)?;
     }
     if let Some(disabled) = &slots.disabled {
-        style.disabled = state_decls("disabled", tree, disabled, text_role)?;
+        style.disabled = state_decls("disabled", tree, disabled, text_role, default_display)?;
     }
     let mut below = slots.below.clone();
     below.sort_by_key(|item| std::cmp::Reverse(item.px));
     for item in &below {
         let mut decls = Vec::new();
-        layout_decls(&mut decls, tree, &item.style, parent, true)?;
+        layout_decls(&mut decls, tree, &item.style, parent, true, default_display)?;
         decls.extend(paint_decls(tree, &item.style, text_role)?);
         if !decls.is_empty() {
             style.below.push(BelowRule { px: item.px, decls });
@@ -93,27 +98,46 @@ fn layout_decls(
     slots: &StyleSlots,
     parent: ParentAxis,
     responsive: bool,
+    default_display: &str,
 ) -> Result<(), HtmlError> {
-    if let Some(width) = slots.width {
+    if let Some(width) = &slots.fluid.width {
+        upsert(decls, "width", fluid_length_css(width)?);
+        if parent == ParentAxis::Row {
+            upsert(decls, "flex", "0 0 auto");
+        }
+    } else if let Some(width) = slots.width {
         if responsive && matches!(width, StyleSize::Fill) {
             apply_width_fill_responsive(decls, parent)?;
         } else {
             apply_width(decls, parent, width)?;
         }
     }
-    if let Some(height) = slots.height {
+    if let Some(height) = &slots.fluid.height {
+        upsert(decls, "height", fluid_length_css(height)?);
+        if parent == ParentAxis::Column {
+            upsert(decls, "flex", "0 0 auto");
+        }
+    } else if let Some(height) = slots.height {
         apply_height(decls, parent, height)?;
     }
-    if let Some(min) = slots.min {
+    if let Some(min) = &slots.fluid.min {
+        apply_fluid_edges(decls, "min", min)?;
+    } else if let Some(min) = slots.min {
         apply_edges(decls, "min", min)?;
     }
-    if let Some(max) = slots.max {
+    if let Some(max) = &slots.fluid.max {
+        apply_fluid_edges(decls, "max", max)?;
+    } else if let Some(max) = slots.max {
         apply_edges(decls, "max", max)?;
     }
-    if let Some(padding) = slots.padding {
+    if let Some(padding) = &slots.fluid.padding {
+        upsert(decls, "padding", fluid_padding_css(padding)?);
+    } else if let Some(padding) = slots.padding {
         upsert(decls, "padding", padding_css(padding)?);
     }
-    if let Some(gap) = slots.gap {
+    if let Some(gap) = &slots.fluid.gap {
+        upsert(decls, "gap", fluid_length_css(gap)?);
+    } else if let Some(gap) = slots.gap {
         upsert(decls, "gap", px(length_of("gap", gap)?));
     }
     if let Some(align) = slots.align {
@@ -126,7 +150,7 @@ fn layout_decls(
             justify_css(tree.resolve(justify))?,
         );
     }
-    extra_decls(decls, tree, slots)?;
+    extra_decls(decls, tree, slots, default_display)?;
     Ok(())
 }
 
@@ -307,7 +331,16 @@ fn paint_decls(
             "currentColor".to_string(),
         ));
     }
-    if let Some(size) = slots.size {
+    if let Some(size) = &slots.fluid.size {
+        decls.push(("font-size".to_string(), fluid_length_css(size)?));
+        if slots.line_height.is_none() {
+            let ratio = crate::type_scale::role_line_ratio(text_role);
+            decls.push((
+                "line-height".to_string(),
+                crate::html::format::format_num(f64::from(ratio)),
+            ));
+        }
+    } else if let Some(size) = slots.size {
         let size = length_of("size", size)?;
         decls.push(("font-size".to_string(), px(size)));
         if slots.line_height.is_none() {
@@ -365,9 +398,17 @@ fn state_decls(
     tree: &EvalTree,
     slots: &StyleSlots,
     text_role: Option<&str>,
+    default_display: &str,
 ) -> Result<Vec<(String, String)>, HtmlError> {
     let mut decls = Vec::new();
-    layout_decls(&mut decls, tree, slots, ParentAxis::Column, false)?;
+    layout_decls(
+        &mut decls,
+        tree,
+        slots,
+        ParentAxis::Column,
+        false,
+        default_display,
+    )?;
     decls.extend(paint_decls(tree, slots, text_role)?);
     if decls.is_empty() {
         return Err(HtmlError::render(format!(
@@ -506,7 +547,15 @@ fn extra_decls(
     decls: &mut Vec<(String, String)>,
     tree: &EvalTree,
     slots: &StyleSlots,
+    default_display: &str,
 ) -> Result<(), HtmlError> {
+    if let Some(visible) = slots.visible {
+        upsert(
+            decls,
+            "display",
+            if visible { default_display } else { "none" },
+        );
+    }
     if let Some(direction) = slots.direction {
         upsert(
             decls,
@@ -538,16 +587,24 @@ fn extra_decls(
         };
         upsert(decls, "position", css);
     }
-    if let Some(top) = slots.top {
+    if let Some(top) = &slots.fluid.top {
+        upsert(decls, "top", fluid_length_css(top)?);
+    } else if let Some(top) = slots.top {
         upsert(decls, "top", px(length_of("top", top)?));
     }
-    if let Some(radius) = slots.radius {
+    if let Some(radius) = &slots.fluid.radius {
+        upsert(decls, "border-radius", fluid_length_css(radius)?);
+    } else if let Some(radius) = slots.radius {
         upsert(decls, "border-radius", px(length_of("radius", radius)?));
     }
-    if let Some(border) = &slots.border {
+    if let Some(border) = &slots.fluid.border {
+        upsert(decls, "border", fluid_border_css(tree, border)?);
+    } else if let Some(border) = &slots.border {
         upsert(decls, "border", border_css(tree, border)?);
     }
-    if let Some(margin) = slots.margin {
+    if let Some(margin) = &slots.fluid.margin {
+        upsert(decls, "margin", fluid_margin_css(margin)?);
+    } else if let Some(margin) = slots.margin {
         upsert(decls, "margin", margin_css(margin)?);
     }
     if let Some(columns) = &slots.columns {
@@ -593,6 +650,145 @@ fn margin_edge(name: &str, value: Option<StyleLength>) -> Result<String, HtmlErr
         Some(StyleLength::Px(number)) => Ok(px(length_of(name, number)?)),
         None => Ok("0px".to_string()),
     }
+}
+
+fn fluid_length_css(length: &FluidLength) -> Result<String, HtmlError> {
+    fluid_expr_css(length, false)
+}
+
+fn fluid_expr_css(length: &FluidLength, in_math: bool) -> Result<String, HtmlError> {
+    match length {
+        FluidLength::Unit { value, unit } => {
+            let number = value.as_f64();
+            if !number.is_finite() {
+                return Err(HtmlError::render(format!(
+                    "style length expects a finite number, found {number}"
+                )));
+            }
+            Ok(format!(
+                "{}{}",
+                super::format::format_num(number),
+                unit.as_str()
+            ))
+        }
+        FluidLength::Clamp {
+            min,
+            preferred,
+            max,
+        } => Ok(format!(
+            "clamp({}, {}, {})",
+            fluid_expr_css(min, true)?,
+            fluid_expr_css(preferred, true)?,
+            fluid_expr_css(max, true)?
+        )),
+        FluidLength::Min(args) => {
+            let parts = args
+                .iter()
+                .map(|arg| fluid_expr_css(arg, true))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(format!("min({})", parts.join(", ")))
+        }
+        FluidLength::Max(args) => {
+            let parts = args
+                .iter()
+                .map(|arg| fluid_expr_css(arg, true))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(format!("max({})", parts.join(", ")))
+        }
+        FluidLength::Add { left, right } => {
+            let expr = format!(
+                "{} + {}",
+                fluid_expr_css(left, true)?,
+                fluid_expr_css(right, true)?
+            );
+            Ok(if in_math {
+                expr
+            } else {
+                format!("calc({expr})")
+            })
+        }
+        FluidLength::Sub { left, right } => {
+            let l = fluid_expr_css(left, true)?;
+            let r = match right.as_ref() {
+                FluidLength::Add { .. } | FluidLength::Sub { .. } => {
+                    format!("({})", fluid_expr_css(right, true)?)
+                }
+                _ => fluid_expr_css(right, true)?,
+            };
+            let expr = format!("{l} - {r}");
+            Ok(if in_math {
+                expr
+            } else {
+                format!("calc({expr})")
+            })
+        }
+    }
+}
+
+fn apply_fluid_edges(
+    decls: &mut Vec<(String, String)>,
+    prop: &str,
+    edges: &FluidEdges,
+) -> Result<(), HtmlError> {
+    if edges.width.is_none() && edges.height.is_none() {
+        return Err(HtmlError::render(format!(
+            "style property '{prop}' needs width, height, or both"
+        )));
+    }
+    if let Some(width) = &edges.width {
+        upsert(decls, &format!("{prop}-width"), fluid_length_css(width)?);
+    }
+    if let Some(height) = &edges.height {
+        upsert(decls, &format!("{prop}-height"), fluid_length_css(height)?);
+    }
+    Ok(())
+}
+
+fn fluid_padding_css(padding: &FluidPadding) -> Result<String, HtmlError> {
+    let edge = |value: &Option<FluidLength>| match value {
+        Some(length) => fluid_length_css(length),
+        None => Ok("0px".to_string()),
+    };
+    let top = edge(&padding.top)?;
+    let right = edge(&padding.right)?;
+    let bottom = edge(&padding.bottom)?;
+    let left = edge(&padding.left)?;
+    if top == right && top == bottom && top == left {
+        Ok(top)
+    } else if top == bottom && right == left {
+        Ok(format!("{top} {right}"))
+    } else {
+        Ok(format!("{top} {right} {bottom} {left}"))
+    }
+}
+
+fn fluid_border_css(tree: &EvalTree, border: &FluidBorder) -> Result<String, HtmlError> {
+    let width = fluid_length_css(&border.width)?;
+    let color = if let Some(theme) = &border.theme {
+        theme_css(theme, tree)
+    } else if let Some(color) = &border.color {
+        color_css("border", tree, color)?
+    } else {
+        return Err(HtmlError::render(
+            "style property 'border' needs a color".to_string(),
+        ));
+    };
+    Ok(format!("{width} solid {color}"))
+}
+
+fn fluid_margin_css(margin: &FluidMargin) -> Result<String, HtmlError> {
+    let edge = |value: &Option<FluidMarginEdge>| match value {
+        Some(FluidMarginEdge::Auto) => Ok("auto".to_string()),
+        Some(FluidMarginEdge::Length(length)) => fluid_length_css(length),
+        None => Ok("0px".to_string()),
+    };
+    Ok(format!(
+        "{} {} {} {}",
+        edge(&margin.top)?,
+        edge(&margin.right)?,
+        edge(&margin.bottom)?,
+        edge(&margin.left)?
+    ))
 }
 
 fn line_height_css(
