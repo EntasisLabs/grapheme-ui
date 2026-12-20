@@ -31,11 +31,11 @@ HTML has the full key set. Native degrades where rndr 0.9 has no matching widget
 - `margin: { x: auto }` centers with `AlignSelf::Center`. A vertical `auto` margin does not.
 - `letter_spacing` is ems in CSS and points (`em * size`) on `TextStyle`.
 - Interaction states still restyle button paint on native. A `hover` that only changes layout is CSS. The button face still follows `hover`, `pressed`, `focused`, and `disabled`.
-- Breakpoints follow `Viewport`. A headless world with no viewport resource is 800px wide, so `below(900)` applies and `below(760)` does not until something sets the width.
+- Breakpoints and viewport lengths (`vw`, `vh`) follow `Viewport`. A headless world with no viewport resource is 800×600, so `below(900)` applies and `below(760)` does not until something sets the viewport.
 
 ## 3. The live hero does not run
 
-`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and invoke `Increment` on the counter example. `grapheme-ui html` itself still writes a static document: it does not embed the wasm module. Opening that file alone leaves `data-gr-hydrate="pending"`. The landing page does not include that counter.
+`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*`. `scripts/site-build.sh` embeds `examples/site/landing.gr` and ships `hydrate-web` in `$OUT/pkg/` so the mobile `Menu` / `Close` button runs `ToggleMenu` in the browser (with a `<noscript>` fallback when scripts are disabled). `grapheme-ui html` itself still writes a standalone static document with `data-gr-hydrate="pending"`.
 
 The live hero compiles `release.gr`, streams the step list, and shows an artifact id. The view prints the recorded final state in a `whitespace: pre` block. It does not execute that program.
 

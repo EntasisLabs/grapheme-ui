@@ -277,3 +277,168 @@ fn responsive_visible_toggles_hidden_on_native() {
         "below(720) shows menu and hides nav"
     );
 }
+
+#[test]
+fn fluid_viewport_units_resolve_and_update_on_resize() {
+    let program = r#"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            page: Column {
+                style {
+                    width: 50vw
+                    min: { height: 100vh - 3.5rem - 5rem }
+                    padding: { x: clamp(1rem, 4vw, 3rem) }
+                }
+                title: Text(content: "Fluid", role: "title") {
+                    style {
+                        size: clamp(1.75rem, 3vw, 2.5rem)
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "#;
+    let mut ui = Harness::mount_in(
+        program,
+        Some("App"),
+        rndr_core::Viewport::new(1280.0, 800.0),
+    )
+    .unwrap();
+    ui.settle().unwrap();
+
+    let inspect = |ui: &mut Harness| {
+        ui.with_surface(|surface, world| {
+            let nodes = surface.projected_nodes(world);
+            let page = nodes
+                .iter()
+                .find(|node| node.key == "V")
+                .expect("page root")
+                .entity;
+            let title = nodes
+                .iter()
+                .find(|node| node.key.ends_with("/title"))
+                .expect("title")
+                .entity;
+            let layout = *world.get::<rndr_core::Layout>(page).unwrap();
+            let padding = world.get::<rndr_core::Padding>(page).copied();
+            let text = world.get::<rndr_core::TextStyle>(title).cloned().unwrap();
+            (layout, padding, text.size)
+        })
+        .unwrap()
+    };
+
+    let (layout, padding, font_size) = inspect(&mut ui);
+    assert_eq!(layout.width, rndr_core::Size::Px(640.0));
+    assert!((layout.min_height - 664.0).abs() < 0.01, "{layout:?}");
+    let padding = padding.expect("non-uniform fluid padding");
+    assert!((padding.left - 48.0).abs() < 0.01, "{padding:?}");
+    assert!((padding.right - 48.0).abs() < 0.01, "{padding:?}");
+    assert!((font_size - 38.4).abs() < 0.01, "font_size={font_size}");
+
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(1000.0, 1000.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let (layout, padding, font_size) = inspect(&mut ui);
+    assert_eq!(layout.width, rndr_core::Size::Px(500.0));
+    assert!((layout.min_height - 864.0).abs() < 0.01, "{layout:?}");
+    let padding = padding.expect("non-uniform fluid padding");
+    assert!((padding.left - 40.0).abs() < 0.01, "{padding:?}");
+    assert!((font_size - 30.0).abs() < 0.01, "font_size={font_size}");
+
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(400.0, 500.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let (layout, padding, font_size) = inspect(&mut ui);
+    assert_eq!(layout.width, rndr_core::Size::Px(200.0));
+    assert!((layout.min_height - 364.0).abs() < 0.01, "{layout:?}");
+    let padding = padding.expect("non-uniform fluid padding");
+    assert!((padding.left - 16.0).abs() < 0.01, "{padding:?}");
+    assert!((font_size - 28.0).abs() < 0.01, "font_size={font_size}");
+}
+
+#[test]
+fn integer_line_height_uses_resolved_fluid_font_size() {
+    let program = r#"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                rem_int: Text(content: "Rem int", role: "label") {
+                    style { size: 2rem, line_height: 40 }
+                }
+                rem_ratio: Text(content: "Rem ratio", role: "label") {
+                    style { size: 2rem, line_height: 1.5 }
+                }
+                vw_int: Text(content: "Vw int", role: "label") {
+                    style { size: 4vw, line_height: 40 }
+                }
+            }
+        }
+        glyph App on S { V }
+    "#;
+    let mut ui = Harness::mount_in(
+        program,
+        Some("App"),
+        rndr_core::Viewport::new(1000.0, 600.0),
+    )
+    .unwrap();
+    ui.settle().unwrap();
+
+    let text_style = |ui: &mut Harness, suffix: &str| {
+        ui.with_surface(|surface, world| {
+            let entity = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with(suffix))
+                .expect(suffix)
+                .entity;
+            world.get::<rndr_core::TextStyle>(entity).cloned().unwrap()
+        })
+        .unwrap()
+    };
+
+    let rem_int = text_style(&mut ui, "/rem_int");
+    assert!((rem_int.size - 32.0).abs() < 0.01, "{rem_int:?}");
+    assert!(
+        (rem_int.line_height.unwrap() - 1.25).abs() < 0.01,
+        "expected 40 / 32 = 1.25, got {:?}",
+        rem_int.line_height
+    );
+
+    let rem_ratio = text_style(&mut ui, "/rem_ratio");
+    assert!((rem_ratio.size - 32.0).abs() < 0.01, "{rem_ratio:?}");
+    assert!(
+        (rem_ratio.line_height.unwrap() - 1.5).abs() < 0.01,
+        "float ratio stays unchanged: {:?}",
+        rem_ratio.line_height
+    );
+
+    let vw_int = text_style(&mut ui, "/vw_int");
+    assert!((vw_int.size - 40.0).abs() < 0.01, "{vw_int:?}");
+    assert!(
+        (vw_int.line_height.unwrap() - 1.0).abs() < 0.01,
+        "expected 40 / 40 = 1.0, got {:?}",
+        vw_int.line_height
+    );
+
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(500.0, 600.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let vw_int = text_style(&mut ui, "/vw_int");
+    assert!((vw_int.size - 20.0).abs() < 0.01, "{vw_int:?}");
+    assert!(
+        (vw_int.line_height.unwrap() - 2.0).abs() < 0.01,
+        "expected 40 / 20 = 2.0 after resize, got {:?}",
+        vw_int.line_height
+    );
+}

@@ -163,8 +163,161 @@ fn landing_page_renders_the_production_sections() {
         .find("text-decoration: none")
         .expect("authored links clear the underline");
     assert!(
+        html.contains("data-gr-element=\"Scroll\""),
+        "root view preserves Scroll for native hosts"
+    );
+    assert!(
+        html.contains(".gr-root > .gr-scroll { overflow: visible; }"),
+        "root Scroll flows with document scrolling in HTML"
+    );
+    assert!(
         css_default < css_authored,
         "the default link rule must come before authored rules"
+    );
+}
+
+#[test]
+fn landing_page_hydrates_mobile_menu_toggle() {
+    use grapheme_ui::html::{HtmlDom, HtmlSession, RenderOptions};
+
+    let source = std::fs::read_to_string(landing()).expect("read landing.gr");
+    let page = render_path(&landing(), Some("LandingApp"), &meta()).expect("landing.gr renders");
+    let mut dom = HtmlDom::parse(&page.html).expect("parse");
+    let mut session = HtmlSession::open_with(
+        &source,
+        Some(&landing()),
+        Some("LandingApp"),
+        &RenderOptions::new(meta()),
+    )
+    .expect("session");
+    let initial = session.reconcile(&dom).expect("reconcile");
+    assert!(
+        initial.is_empty(),
+        "static page should match session: {initial:?}"
+    );
+
+    let open = dom
+        .event_by_target("click", "ToggleMenu")
+        .expect("mobile Menu button binds ToggleMenu");
+    assert_eq!(dom.text(&open.key).as_deref(), Some("Menu"));
+    assert!(
+        !dom.keys().iter().any(|key| key.ends_with("/drawer")),
+        "drawer starts closed before click"
+    );
+
+    let patches = session.dispatch(&open).expect("open menu");
+    dom.apply(&patches).expect("apply open patches");
+    assert_eq!(dom.text(&open.key).as_deref(), Some("Close"));
+    let drawer_key = dom
+        .keys()
+        .into_iter()
+        .find(|key| key.ends_with("/drawer"))
+        .expect("clicking Menu inserts mobile drawer");
+    let drawer_links: Vec<String> = dom
+        .keys()
+        .into_iter()
+        .filter(|key| key.starts_with(&format!("{drawer_key}/")))
+        .collect();
+    let labels: Vec<String> = drawer_links
+        .iter()
+        .filter_map(|key| dom.text(key))
+        .collect();
+    assert_eq!(labels, vec!["Docs", "Tutorials", "Playground", "GitHub"]);
+    let github_key = drawer_links
+        .iter()
+        .find(|key| dom.text(key).as_deref() == Some("GitHub"))
+        .expect("GitHub drawer link");
+    assert!(
+        dom.attr(github_key, "class")
+            .unwrap_or("")
+            .contains("gr-ext"),
+        "off-site GitHub link in drawer keeps external marker"
+    );
+    let docs_key = drawer_links
+        .iter()
+        .find(|key| dom.text(key).as_deref() == Some("Docs"))
+        .expect("Docs drawer link");
+    assert!(
+        !dom.attr(docs_key, "class").unwrap_or("").contains("gr-ext"),
+        "same-site Docs link in drawer stays internal"
+    );
+
+    let close = dom
+        .event_by_target("click", "ToggleMenu")
+        .expect("Close button still binds ToggleMenu");
+    let patches = session.dispatch(&close).expect("close menu");
+    dom.apply(&patches).expect("apply close patches");
+    assert_eq!(dom.text(&close.key).as_deref(), Some("Menu"));
+    assert!(
+        !dom.keys().iter().any(|key| key.ends_with("/drawer")),
+        "clicking Close removes mobile drawer"
+    );
+}
+
+#[test]
+fn landing_page_scrolls_to_footer_on_native() {
+    use grapheme_ui::testing::Harness;
+
+    let source = std::fs::read_to_string(landing()).expect("read landing.gr");
+    let viewport = rndr_core::Viewport::new(520.0, 640.0);
+    let mut ui = Harness::mount_in(&source, Some("LandingApp"), viewport).expect("mount");
+    ui.settle().unwrap();
+
+    let (scroll_entity, footer_before) = ui
+        .with_surface(|surface, world| {
+            let nodes = surface.projected_nodes(world);
+            let scroll = nodes
+                .iter()
+                .find(|node| world.has::<rndr_core::Scroll>(node.entity))
+                .expect("landing page mounts a native Scroll port")
+                .entity;
+            let footer = nodes
+                .iter()
+                .find(|node| node.key.ends_with("/footer"))
+                .expect("footer entity")
+                .entity;
+            let rect = *world.get::<rndr_core::Rect>(footer).expect("footer rect");
+            (scroll, rect)
+        })
+        .unwrap();
+    assert!(
+        footer_before.y + footer_before.h > viewport.height,
+        "footer starts below the 640px desktop window: {footer_before:?}"
+    );
+
+    ui.with_surface(|_, world| {
+        if let Some(input) = world.resource_mut::<rndr_core::Input>() {
+            input.pointer.position = [viewport.width * 0.5, viewport.height * 0.5];
+            input.scroll = [0.0, -10_000.0];
+        }
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let (offset_y, footer_after) = ui
+        .with_surface(|surface, world| {
+            let offset_y = world
+                .get::<rndr_core::Scroll>(scroll_entity)
+                .map(|scroll| scroll.offset[1])
+                .unwrap_or(0.0);
+            let footer = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/footer"))
+                .expect("footer entity")
+                .entity;
+            let rect = *world.get::<rndr_core::Rect>(footer).expect("footer rect");
+            (offset_y, rect)
+        })
+        .unwrap();
+    assert!(
+        offset_y < 0.0,
+        "wheel input should scroll the Scroll port downward"
+    );
+    assert!(
+        footer_after.y < footer_before.y
+            && footer_after.y + footer_after.h <= viewport.height + 1.0,
+        "scrolling brings the footer into the 640px window: before={footer_before:?} after={footer_after:?} offset_y={offset_y}"
     );
 }
 
@@ -184,4 +337,8 @@ fn site_build_loads_ibm_plex() {
     assert!(script.contains("--theme-color \"#1f3528\""));
     assert!(script.contains("--theme-color-dark \"#141a16\""));
     assert!(script.contains("favicon.svg"));
+    assert!(script.contains("id=\"gr-program\""));
+    assert!(script.contains("hydrate-web"));
+    assert!(script.contains("hydrate_web.js"));
+    assert!(script.contains("<noscript>"));
 }

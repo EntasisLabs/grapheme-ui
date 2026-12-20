@@ -218,7 +218,7 @@ body {
   max-width: 100%;
   flex: 1 1 auto;
 }
-.gr-root > .gr-scroll { max-height: 100vh; }
+.gr-root > .gr-scroll { overflow: visible; }
 /* Class specificity only. :where(a) drops the element, so this still beats the
    user-agent `a` rule, and a later [data-gr-key] rule wins on the same property.
    -webkit-text-fill-color follows that color. Under prefers-color-scheme: dark,

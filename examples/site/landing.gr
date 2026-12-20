@@ -517,24 +517,27 @@ view SiteFoot on Site {
 }
 
 view LandingView on Site {
-  shell: Column {
-    style { width: fill, align: center, fill: SiteTheme.paper }
-    header: SiteNav
-    main: Column {
-      style {
-        width: fill
-        max: { width: 76rem }
-        min: { height: 100vh - 3.5rem - 5rem }
-        margin: { x: auto }
-        align: stretch
-        padding: { x: clamp(1rem, 4vw, 3rem) }
+  page: Scroll {
+    style { width: fill }
+    shell: Column {
+      style { width: fill, align: center, fill: SiteTheme.paper }
+      header: SiteNav
+      main: Column {
+        style {
+          width: fill
+          max: { width: 76rem }
+          min: { height: 100vh - 3.5rem - 5rem }
+          margin: { x: auto }
+          align: stretch
+          padding: { x: clamp(1rem, 4vw, 3rem) }
+        }
+        section_hero: Hero
+        section_release: ReleaseRun
+        section_refusal: Refusal
+        section_next: NextStep
       }
-      section_hero: Hero
-      section_release: ReleaseRun
-      section_refusal: Refusal
-      section_next: NextStep
+      footer: SiteFoot
     }
-    footer: SiteFoot
   }
 }
 
