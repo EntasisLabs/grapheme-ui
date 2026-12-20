@@ -6,6 +6,7 @@ struct FileRead {
 }
 
 struct ServerNoteSnapshot {
+  likes: Int
   server_file: FileRead
 }
 
@@ -30,7 +31,7 @@ state PostState {
   last_ok: ServerOkResponse = {
     ok: false,
     status: 0,
-    state: { server_file: { content: "not yet called" } }
+    state: { likes: 0, server_file: { content: "not yet called" } }
   }
   last_refusal: ServerRefusalResponse = {
     ok: false,
@@ -96,7 +97,7 @@ view PostView on PostState {
       server_btn: Button(label: "Run ServerReadInfo") { on click: CallServerRead }
       refusal_btn: Button(label: "Run ForbiddenSql (403)") { on click: CallForbiddenSql }
     }
-    server_result: Text("Server status: {$last_ok.status} | note: {$last_ok.state.server_file.content}")
+    server_result: Text("Server status: {$last_ok.status} | server saw likes: {$last_ok.state.likes} | note: {$last_ok.state.server_file.content}")
     refusal_result: Text("Refusal status: {$last_refusal.status} | {$last_refusal.reason} {$last_refusal.diagnostic}")
   }
 }

@@ -1,0 +1,18 @@
+[project]
+name = "{{project_name}}"
+
+[capabilities.serve]
+allow = [
+  "net.listen:127.0.0.1:*",
+  "fs.read:./",
+  "fs.watch:./routes",
+  "fs.watch:./public",
+  "compiler.compile",
+]
+
+[capabilities.serve.config]
+host = "127.0.0.1"
+port = 4173
+routes_dir = "routes"
+public_dir = "public"
+title = "{{project_name}}"

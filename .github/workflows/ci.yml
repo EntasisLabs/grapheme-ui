@@ -139,3 +139,148 @@ jobs:
           node examples/hydrate/smoke.mjs
       - name: Build browser example
         run: cargo build --locked --target wasm32-unknown-unknown -p counter-web --lib --features web
+
+  # Builds serve_ssr.wasm + slim hydrator bundle, installs it into a fresh
+  # GRAPHEME_HOME via the grapheme CLI, scaffolds a fullstack site, and
+  # verifies SSR, dynamic routes, bundled /_gr/pkg/*, server actions (200/403/405),
+  # CSRF checks, 404, and dev-mode HMR reload end-to-end.
+  serve-e2e:
+    name: serve-e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: grapheme-ui
+
+      - uses: actions/checkout@v4
+        with:
+          repository: EntasisLabs/grapheme
+          ref: ${{ vars.GRAPHEME_REF || 'main' }}
+          path: grapheme
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-wasip1,wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            grapheme-ui -> target
+            grapheme -> target
+
+      - name: Install matching wasm-bindgen-cli
+        run: |
+          version="$(grep -A1 '^name = "wasm-bindgen"$' grapheme-ui/Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)"
+          curl -sL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" | tar -xz
+          sudo mv "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen" /usr/local/bin/
+          wasm-bindgen --version
+
+      - name: Test & lint serve_ssr worker
+        working-directory: grapheme-ui
+        run: |
+          cargo clippy --manifest-path capabilities/serve/ssr/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path capabilities/serve/ssr/Cargo.toml
+
+      - name: Build & pack self-contained serve bundle
+        working-directory: grapheme-ui
+        run: ./capabilities/serve/build.sh --pack
+
+      - name: Build grapheme CLI
+        working-directory: grapheme
+        run: cargo build -p grapheme-cli --bin grapheme
+
+      - name: End-to-end install, scaffold, SSR, actions, CSRF & HMR verification
+        run: |
+          set -euo pipefail
+          GRAPHEME="$PWD/grapheme/target/debug/grapheme"
+          TARBALL="$(ls "$PWD"/grapheme-ui/capabilities/serve/dist/grapheme-serve-*.tar.gz | head -n1)"
+          SHA256="$(sha256sum "$TARBALL" | awk '{print $1}')"
+          TMPDIR="$(mktemp -d)"
+          trap 'kill ${PID_PROD:-} ${PID_DEV:-} ${PID_SSE:-} 2>/dev/null || true; rm -rf "$TMPDIR"' EXIT
+          export GRAPHEME_HOME="$TMPDIR/home"
+
+          "$GRAPHEME" install "$TARBALL" --sha256 "$SHA256"
+          "$GRAPHEME" --help 2>&1 | grep -q "serve"
+          "$GRAPHEME" serve init "$TMPDIR/my-site" --template fullstack
+
+          # Unknown flag must fail cleanly.
+          if "$GRAPHEME" serve "$TMPDIR/my-site" --bogus-flag >/dev/null 2>&1; then
+            echo "expected unknown flag to fail"
+            exit 1
+          fi
+
+          # 1) Production mode (HMR off by default)
+          "$GRAPHEME" serve "$TMPDIR/my-site" --port 4188 >"$TMPDIR/prod.log" 2>&1 &
+          PID_PROD=$!
+          for _ in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:4188/ >/dev/null; then break; fi
+            sleep 0.25
+          done
+
+          HOME_HTML="$(curl -sf http://127.0.0.1:4188/)"
+          echo "$HOME_HTML" | grep -q "/_gr/pkg/hydrate_slim.js"
+          if echo "$HOME_HTML" | grep -q "/_gr/hmr"; then
+            echo "unexpected HMR script in production mode"
+            exit 1
+          fi
+
+          # Bundled slim hydrator served directly from capability package.
+          curl -sf -D - -o /dev/null http://127.0.0.1:4188/_gr/pkg/hydrate_slim.js | grep -qi "javascript"
+          curl -sf -D - -o /dev/null http://127.0.0.1:4188/_gr/pkg/hydrate_slim_bg.wasm | grep -qi "application/wasm"
+
+          # Dynamic route + 404.
+          curl -sf http://127.0.0.1:4188/posts/ci-check | grep -q "Post: ci-check"
+          STATUS_404="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4188/does-not-exist)"
+          test "$STATUS_404" = "404"
+
+          # Server actions: 200 with client state, 403 not_exposed, 403 capability_refused, 403 CSRF, 405 GET.
+          ACT_OK="$(curl -sf -X POST http://127.0.0.1:4188/_gr/action/ServerReadInfo \
+            -H 'Content-Type: application/json' \
+            -H 'Origin: http://127.0.0.1:4188' \
+            -d '{"route":"/posts/ci-check","payload":{},"state":{"likes":7}}')"
+          echo "$ACT_OK" | grep -q '"ok":true'
+          echo "$ACT_OK" | grep -q '"likes":7'
+
+          STATUS_SECRET="$(curl -s -o "$TMPDIR/secret.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/SecretReset \
+            -H 'Content-Type: application/json' -d '{"route":"/posts/ci-check","payload":{}}')"
+          test "$STATUS_SECRET" = "403"
+          grep -q '"not_exposed"' "$TMPDIR/secret.json"
+
+          STATUS_SQL="$(curl -s -o "$TMPDIR/sql.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/ForbiddenSql \
+            -H 'Content-Type: application/json' -d '{"route":"/posts/ci-check","payload":{}}')"
+          test "$STATUS_SQL" = "403"
+          grep -q '"capability_refused"' "$TMPDIR/sql.json"
+
+          STATUS_CSRF="$(curl -s -o "$TMPDIR/csrf.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/ServerReadInfo \
+            -H 'Content-Type: application/json' -H 'Origin: https://evil.example' \
+            -d '{"route":"/posts/ci-check","payload":{}}')"
+          test "$STATUS_CSRF" = "403"
+          grep -q '"csrf_origin_mismatch"' "$TMPDIR/csrf.json"
+
+          STATUS_GET="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4188/_gr/action/ServerReadInfo)"
+          test "$STATUS_GET" = "405"
+
+          kill "$PID_PROD" && wait "$PID_PROD" 2>/dev/null || true
+          unset PID_PROD
+
+          # 2) Dev mode (--dev enables HMR EventSource & route reload)
+          "$GRAPHEME" serve "$TMPDIR/my-site" --dev --port 4189 >"$TMPDIR/dev.log" 2>&1 &
+          PID_DEV=$!
+          for _ in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:4189/ >/dev/null; then break; fi
+            sleep 0.25
+          done
+          curl -sf http://127.0.0.1:4189/ | grep -q "/_gr/hmr"
+
+          curl -sN http://127.0.0.1:4189/_gr/hmr >"$TMPDIR/hmr.sse" &
+          PID_SSE=$!
+          sleep 0.5
+          sed -i 's/Full-stack Grapheme site/Full-stack Reloaded/' "$TMPDIR/my-site/routes/index.gr"
+          for _ in $(seq 1 30); do
+            if grep -q "event: reload" "$TMPDIR/hmr.sse"; then break; fi
+            sleep 0.2
+          done
+          grep -q "event: reload" "$TMPDIR/hmr.sse"
+          curl -sf http://127.0.0.1:4189/ | grep -q "Full-stack Reloaded"
+

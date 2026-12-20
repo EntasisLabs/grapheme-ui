@@ -16,9 +16,10 @@ use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "compiler")]
 use grapheme_artifact::ExecutionOutcome;
+pub use grapheme_runtime::HostCallError;
 use grapheme_runtime::{
-    CapabilityCall, CapabilityHost, EffectKind, ExportedOp, HostCallError, ModuleAbi,
-    ModuleManifest, ModuleRegistry, ResourceLimits,
+    CapabilityCall, CapabilityHost, EffectKind, ExportedOp, ModuleAbi, ModuleManifest,
+    ModuleRegistry, ResourceLimits,
 };
 #[cfg(feature = "compiler")]
 use grapheme_sdk::{GraphemeEngine, GraphemeSdkError};
@@ -187,6 +188,20 @@ pub trait BrowserEffects: Send + Sync {
             "route": route,
             "diagnostic": format!("serve.action('{name}') requires an active Grapheme server"),
         })
+    }
+
+    /// Fallible variant of [`Self::invoke_server_action`].
+    ///
+    /// Browser runtimes can override this to signal an async-pending suspension
+    /// via [`HostCallError::Fatal`] so the synchronous `StoreSession` aborts
+    /// cleanly before mutating state and replays once `fetch` resolves.
+    fn invoke_server_action_result(
+        &self,
+        name: &str,
+        route: &str,
+        payload: &JsonValue,
+    ) -> Result<JsonValue, HostCallError> {
+        Ok(self.invoke_server_action(name, route, payload))
     }
 }
 
@@ -415,7 +430,7 @@ pub fn dispatch_browser_call(
                     .cloned()
                     .filter(|v| !v.is_null())
                     .unwrap_or_else(|| json!({}));
-                Some(Ok(effects.invoke_server_action(name, &route, &payload)))
+                Some(effects.invoke_server_action_result(name, &route, &payload))
             }
             other => Some(Err(HostCallError::Fatal(format!(
                 "unknown serve capability op 'serve.{other}'"

@@ -127,13 +127,13 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
         .unwrap_or("public")
         .to_string();
     let mut hmr_enabled = cfg
-        .and_then(|c| c.get("hmr"))
+        .and_then(|c| c.get("hmr").or_else(|| c.get("dev")))
         .and_then(JsonValue::as_bool)
-        .unwrap_or(true);
+        .unwrap_or(false);
     let mut hydrate_pkg = cfg
         .and_then(|c| c.get("hydrate_pkg"))
         .and_then(JsonValue::as_str)
-        .unwrap_or("/pkg/hydrate_web.js")
+        .unwrap_or("/_gr/pkg/hydrate_slim.js")
         .to_string();
     let mut max_requests = cfg
         .and_then(|c| c.get("max_requests"))
@@ -141,49 +141,84 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
 
     if let Some(cli_args) = ctx.get("cli_args").and_then(JsonValue::as_array) {
         let strs: Vec<&str> = cli_args.iter().filter_map(JsonValue::as_str).collect();
+        let mut positional_seen = false;
         let mut i = 0;
         while i < strs.len() {
             match strs[i] {
-                "--bind" | "-b" if i + 1 < strs.len() => {
-                    bind_override = Some(strs[i + 1].to_string());
+                "--bind" | "-b" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or_else(|| format!("{} requires a <host:port> value", strs[i]))?;
+                    bind_override = Some((*val).to_string());
                     i += 2;
                 }
-                "--host" if i + 1 < strs.len() => {
-                    host = strs[i + 1].to_string();
+                "--host" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or("--host requires a hostname or IP value")?;
+                    host = (*val).to_string();
                     bind_override = None;
                     i += 2;
                 }
-                "--port" | "-p" if i + 1 < strs.len() => {
-                    port = strs[i + 1]
+                "--port" | "-p" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or_else(|| format!("{} requires a port number", strs[i]))?;
+                    port = val
                         .parse::<u16>()
-                        .map_err(|_| format!("invalid --port '{}'", strs[i + 1]))?;
+                        .map_err(|_| format!("invalid --port '{val}'"))?;
                     bind_override = None;
                     i += 2;
                 }
-                "--routes" if i + 1 < strs.len() => {
-                    routes_dir = strs[i + 1].to_string();
+                "--routes" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or("--routes requires a directory path")?;
+                    routes_dir = (*val).to_string();
                     i += 2;
                 }
-                "--public" if i + 1 < strs.len() => {
-                    public_dir = strs[i + 1].to_string();
+                "--public" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or("--public requires a directory path")?;
+                    public_dir = (*val).to_string();
                     i += 2;
                 }
-                "--hydrate-pkg" if i + 1 < strs.len() => {
-                    hydrate_pkg = strs[i + 1].to_string();
+                "--hydrate-pkg" => {
+                    let val = strs.get(i + 1).ok_or("--hydrate-pkg requires a URL path")?;
+                    hydrate_pkg = (*val).to_string();
                     i += 2;
                 }
-                "--no-hmr" => {
+                "--dev" | "--hmr" => {
+                    hmr_enabled = true;
+                    i += 1;
+                }
+                "--no-hmr" | "--prod" => {
                     hmr_enabled = false;
                     i += 1;
                 }
-                "--max-requests" if i + 1 < strs.len() => {
-                    let n = strs[i + 1]
+                "--max-requests" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or("--max-requests requires an integer")?;
+                    let n = val
                         .parse::<u64>()
-                        .map_err(|_| format!("invalid --max-requests '{}'", strs[i + 1]))?;
+                        .map_err(|_| format!("invalid --max-requests '{val}'"))?;
                     max_requests = Some(n);
                     i += 2;
                 }
-                _ => {
+                flag if flag.starts_with('-') => {
+                    return Err(format!(
+                        "unknown flag '{flag}' for `grapheme serve` (supported: --dev, --prod, --no-hmr, --host, --port/-p, --bind/-b, --routes, --public, --hydrate-pkg, --max-requests)"
+                    ));
+                }
+                pos => {
+                    if positional_seen {
+                        return Err(format!(
+                            "unexpected positional argument '{pos}' for `grapheme serve`"
+                        ));
+                    }
+                    positional_seen = true;
                     i += 1;
                 }
             }
@@ -196,16 +231,19 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
     } else {
         JsonValue::Null
     };
+    let scan_dirs = json!([routes_dir.clone(), public_dir.clone()]);
     let watch_paths = if hmr_enabled {
-        json!([routes_dir.clone(), public_dir.clone()])
+        scan_dirs.clone()
     } else {
         json!([])
     };
 
     Ok(json!({
         "bind": bind,
+        "dev": hmr_enabled,
         "routes_dir": routes_dir,
         "public_dir": public_dir,
+        "scan_dirs": scan_dirs,
         "hmr_path": hmr_path,
         "watch_paths": watch_paths,
         "hydrate_pkg": hydrate_pkg,
@@ -440,6 +478,25 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
         .map(Vec::as_slice)
         .unwrap_or(&derived_route_entries);
 
+    // 0. Bundled capability assets (`/_gr/pkg/hydrate_slim.js`, `hydrate_slim_bg.wasm`, etc.).
+    if let Some(pkg_file) = clean_path.strip_prefix("/_gr/pkg/") {
+        if pkg_file.is_empty() || pkg_file.contains('/') || pkg_file.contains("..") {
+            return Ok(json!({
+                "kind": "error",
+                "status": 400,
+                "title": "Bad Request",
+                "message": "invalid bundled asset path",
+                "hmr_path": hmr_path,
+            }));
+        }
+        return Ok(json!({
+            "kind": "static",
+            "file_path": format!("package:assets/pkg/{pkg_file}"),
+            "url_path": clean_path,
+            "hmr_path": hmr_path,
+        }));
+    }
+
     // 1. Check static files in `public/` first.
     let rel_static = clean_path.trim_start_matches('/');
     if !rel_static.is_empty() {
@@ -500,7 +557,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             .then_with(|| a.rel_path.cmp(&b.rel_path))
     });
 
-    // 2a. Typed server actions: `POST /_gr/action/<name>` with JSON `{ route, payload }`.
+    // 2a. Typed server actions: `POST /_gr/action/<name>` with JSON `{ route, payload, state? }`.
     if let Some(action_raw) = clean_path.strip_prefix("/_gr/action/") {
         let method = request
             .get("method")
@@ -515,6 +572,19 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                     "refused": true,
                     "reason": "method_not_allowed",
                     "diagnostic": "server actions require HTTP POST",
+                },
+            }));
+        }
+        if let Err((reason, diagnostic)) = validate_action_csrf(request) {
+            return Ok(json!({
+                "kind": "action_error",
+                "status": 403,
+                "payload": {
+                    "ok": false,
+                    "status": 403,
+                    "refused": true,
+                    "reason": reason,
+                    "diagnostic": diagnostic,
                 },
             }));
         }
@@ -577,6 +647,11 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             .get("payload")
             .cloned()
             .unwrap_or_else(|| json!({}));
+        let client_state = body_json
+            .get("state")
+            .cloned()
+            .filter(JsonValue::is_object)
+            .unwrap_or(JsonValue::Null);
 
         let target_segments: Vec<&str> = target_route_path
             .trim_start_matches('/')
@@ -608,6 +683,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                     "loader": "Load",
                     "loader_args": JsonValue::Object(loader_map),
                     "payload": payload,
+                    "client_state": client_state,
                 }));
             }
         }
@@ -687,6 +763,87 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
     }))
 }
 
+fn validate_action_csrf(request: &JsonValue) -> Result<(), (&'static str, String)> {
+    let headers = request.get("headers").and_then(JsonValue::as_object);
+    let get_header = |name: &str| -> Option<&str> {
+        headers?.iter().find_map(|(k, v)| {
+            if k.eq_ignore_ascii_case(name) {
+                v.as_str()
+            } else {
+                None
+            }
+        })
+    };
+
+    if let Some(fetch_site) = get_header("sec-fetch-site")
+        && fetch_site.trim().eq_ignore_ascii_case("cross-site")
+    {
+        return Err((
+            "csrf_cross_site",
+            "cross-site server action requests are forbidden (Sec-Fetch-Site: cross-site)"
+                .to_string(),
+        ));
+    }
+
+    if let Some(origin) = get_header("origin")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let Some(host) = get_header("host").map(str::trim).filter(|s| !s.is_empty()) else {
+            return Err((
+                "csrf_origin_mismatch",
+                "missing Host header for Origin validation".to_string(),
+            ));
+        };
+        let origin_host = origin
+            .strip_prefix("https://")
+            .or_else(|| origin.strip_prefix("http://"))
+            .and_then(|rest| rest.split('/').next())
+            .unwrap_or("");
+        if origin_host.is_empty() || !origin_host.eq_ignore_ascii_case(host) {
+            return Err((
+                "csrf_origin_mismatch",
+                format!("Origin '{origin}' does not match Host '{host}'"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn seed_artifact_state(
+    artifact: &mut grapheme_artifact::ArtifactEnvelope,
+    target_store: Option<&str>,
+    state: &Map<String, JsonValue>,
+) {
+    let mut mutated = false;
+    for store in &mut artifact.payload.mir.stores {
+        if let Some(wanted) = target_store
+            && store.name != wanted
+        {
+            continue;
+        }
+        for field in &mut store.fields {
+            if matches!(
+                field.kind,
+                grapheme_artifact::MirStoreFieldKind::Plain
+                    | grapheme_artifact::MirStoreFieldKind::Transient
+            ) && let Some(val) = state.get(&field.name)
+            {
+                field.value = val.clone();
+                mutated = true;
+            }
+        }
+    }
+    if mutated
+        && let Ok(rebuilt) = grapheme_artifact::build_artifact_from_mir(
+            &artifact.payload.mir,
+            Some(&artifact.entrypoint),
+        )
+    {
+        artifact.integrity_hash = rebuilt.integrity_hash;
+    }
+}
+
 fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
     let source = args
         .get("source")
@@ -696,6 +853,11 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
         .get("glyph")
         .and_then(JsonValue::as_str)
         .filter(|s| !s.is_empty());
+    let store_name = args
+        .get("store")
+        .and_then(JsonValue::as_str)
+        .filter(|s| !s.is_empty());
+    let pre_evaluated_state = args.get("state").and_then(JsonValue::as_object);
     let loader = args
         .get("loader")
         .and_then(JsonValue::as_str)
@@ -746,17 +908,30 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
             "hmr_path": hmr_path,
         }));
     };
-    let artifact = match serde_json::from_value(artifact_val.clone()) {
-        Ok(a) => a,
-        Err(err) => {
-            return op_render_error(&json!({
-                "status": 500,
-                "title": "Artifact Decode Error",
-                "message": err.to_string(),
-                "hmr_path": hmr_path,
-            }));
-        }
+    let mut artifact: grapheme_artifact::ArtifactEnvelope =
+        match serde_json::from_value(artifact_val.clone()) {
+            Ok(a) => a,
+            Err(err) => {
+                return op_render_error(&json!({
+                    "status": 500,
+                    "title": "Artifact Decode Error",
+                    "message": err.to_string(),
+                    "hmr_path": hmr_path,
+                }));
+            }
+        };
+
+    // Single-pass Load: when `compiler.eval_store` already ran `Load` on the host
+    // and passed `state`, seed those evaluated values directly into the MIR
+    // artifact so neither SSR nor the browser hydrator runs `Load` twice.
+    let seeded_from_host = if let Some(state_obj) = pre_evaluated_state {
+        seed_artifact_state(&mut artifact, store_name, state_obj);
+        true
+    } else {
+        false
     };
+
+    let embedded_artifact_json = serde_json::to_string(&artifact).unwrap_or_default();
     let mut session = match HtmlSession::open_artifact(artifact, glyph, &options) {
         Ok(s) => s,
         Err(err) => {
@@ -770,7 +945,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
     };
 
     let mut used_loader: Option<&str> = None;
-    if let Some(loader_name) = loader {
+    if !seeded_from_host && let Some(loader_name) = loader {
         match session.invoke_if_present(loader_name, loader_args.clone()) {
             Ok(_) => {
                 used_loader = Some(loader_name);
@@ -803,9 +978,9 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
     scripts.push_str(&escape_script_body(source));
     scripts.push_str("</script>");
 
-    if let Some(artifact) = args.get("artifact").filter(|v| v.is_object()) {
+    if !embedded_artifact_json.is_empty() {
         scripts.push_str("\n<script type=\"application/json\" id=\"gr-artifact\">");
-        scripts.push_str(&escape_script_body(&artifact.to_string()));
+        scripts.push_str(&escape_script_body(&embedded_artifact_json));
         scripts.push_str("</script>");
     }
 
@@ -1143,5 +1318,189 @@ glyph PostApp on PostState {
         assert_eq!(get["kind"], "action_error", "{get}");
         assert_eq!(get["status"], 405, "{get}");
         assert_eq!(get["payload"]["reason"], "method_not_allowed", "{get}");
+    }
+
+    #[test]
+    fn parse_cli_defaults_to_slim_hydrator_hmr_off_and_rejects_unknown_flags() {
+        let prod = op_parse_cli(&json!({
+            "cli_args": ["my-site"],
+            "config": {},
+        }))
+        .expect("prod defaults");
+        assert_eq!(prod["dev"], false);
+        assert!(prod["hmr_path"].is_null());
+        assert_eq!(prod["hydrate_pkg"], "/_gr/pkg/hydrate_slim.js");
+        assert_eq!(prod["watch_paths"], json!([]));
+        assert_eq!(prod["scan_dirs"], json!(["routes", "public"]));
+
+        let dev = op_parse_cli(&json!({
+            "cli_args": ["my-site", "--dev", "--port", "4200"],
+            "config": {},
+        }))
+        .expect("dev flags");
+        assert_eq!(dev["dev"], true);
+        assert_eq!(dev["hmr_path"], "/_gr/hmr");
+        assert_eq!(dev["bind"], "127.0.0.1:4200");
+        assert_eq!(dev["watch_paths"], json!(["routes", "public"]));
+
+        let err = op_parse_cli(&json!({
+            "cli_args": ["--bogus-flag"],
+            "config": {},
+        }))
+        .expect_err("unknown flag must fail cleanly");
+        assert!(err.contains("unknown flag '--bogus-flag'"), "{err}");
+
+        let extra_pos = op_parse_cli(&json!({
+            "cli_args": ["dir-a", "dir-b"],
+            "config": {},
+        }))
+        .expect_err("second positional arg must fail cleanly");
+        assert!(
+            extra_pos.contains("unexpected positional argument 'dir-b'"),
+            "{extra_pos}"
+        );
+    }
+
+    #[test]
+    fn resolves_bundled_pkg_assets_and_enforces_csrf_on_actions() {
+        let route_entries = json!([
+            { "rel_path": "posts/[slug].gr", "path": "/site/routes/posts/[slug].gr", "is_file": true },
+        ]);
+
+        let pkg = op_resolve_plan(&json!({
+            "request": { "path": "/_gr/pkg/hydrate_slim.js", "query": {}, "cookies": {} },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("pkg asset");
+        assert_eq!(pkg["kind"], "static", "{pkg}");
+        assert_eq!(pkg["file_path"], "package:assets/pkg/hydrate_slim.js");
+
+        let traversal = op_resolve_plan(&json!({
+            "request": { "path": "/_gr/pkg/../capability.json", "query": {}, "cookies": {} },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("traversal blocked");
+        assert_ne!(traversal["kind"], "static", "{traversal}");
+
+        let evil_origin = op_resolve_plan(&json!({
+            "request": {
+                "method": "POST",
+                "path": "/_gr/action/SaveNote",
+                "headers": { "host": "127.0.0.1:4173", "origin": "https://evil.example" },
+                "query": {},
+                "cookies": {},
+                "body": "{\"route\":\"/posts/hello\",\"payload\":{}}",
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("evil origin");
+        assert_eq!(evil_origin["kind"], "action_error", "{evil_origin}");
+        assert_eq!(evil_origin["status"], 403, "{evil_origin}");
+        assert_eq!(evil_origin["payload"]["reason"], "csrf_origin_mismatch");
+
+        let cross_site = op_resolve_plan(&json!({
+            "request": {
+                "method": "POST",
+                "path": "/_gr/action/SaveNote",
+                "headers": { "host": "127.0.0.1:4173", "sec-fetch-site": "cross-site" },
+                "query": {},
+                "cookies": {},
+                "body": "{\"route\":\"/posts/hello\",\"payload\":{}}",
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("cross-site");
+        assert_eq!(cross_site["kind"], "action_error", "{cross_site}");
+        assert_eq!(cross_site["status"], 403, "{cross_site}");
+        assert_eq!(cross_site["payload"]["reason"], "csrf_cross_site");
+
+        let same_origin = op_resolve_plan(&json!({
+            "request": {
+                "method": "POST",
+                "path": "/_gr/action/SaveNote",
+                "headers": {
+                    "host": "127.0.0.1:4173",
+                    "origin": "http://127.0.0.1:4173",
+                    "sec-fetch-site": "same-origin"
+                },
+                "query": {},
+                "cookies": {},
+                "body": "{\"route\":\"/posts/hello\",\"payload\":{},\"state\":{\"likes\":3}}",
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("same origin");
+        assert_eq!(same_origin["kind"], "action", "{same_origin}");
+        assert_eq!(same_origin["client_state"]["likes"], 3, "{same_origin}");
+    }
+
+    #[test]
+    fn renders_single_pass_host_seeded_state_without_gr_load_and_without_hmr() {
+        let source = r#"
+state PostState {
+    current_slug: String = "unset"
+    likes: Int = 0
+}
+
+mutation Load($slug: String) on PostState {
+    apply { current_slug: $slug }
+}
+
+view PostView on PostState {
+    Column {
+        heading: Text("Post: {$current_slug} ({$likes})")
+    }
+}
+
+glyph PostApp on PostState {
+    PostView
+}
+"#;
+        let engine = grapheme_sdk::GraphemeEngine::builder().build();
+        let artifact = engine.compile_artifact(source).expect("compile");
+        let resp = op_render_page(&json!({
+            "source": source,
+            "artifact": serde_json::to_value(&artifact).expect("artifact json"),
+            "store": "PostState",
+            "state": { "current_slug": "seeded-once", "likes": 7 },
+            "loader": "Load",
+            "loader_args": { "slug": "should-not-overwrite" },
+            "hydrate_pkg": "/_gr/pkg/hydrate_slim.js",
+            "hmr_path": "",
+            "status": 200,
+        }))
+        .expect("render");
+        assert_eq!(resp["status"], 200, "resp={resp}");
+        let body = resp["body"].as_str().expect("body");
+        assert!(body.contains("Post: seeded-once (7)"), "{body}");
+        assert!(
+            !body.contains("id=\"gr-load\""),
+            "single-pass seeded SSR must not emit #gr-load replay script: {body}"
+        );
+        assert!(
+            !body.contains("/_gr/hmr"),
+            "production render must not emit HMR EventSource script: {body}"
+        );
+        assert!(body.contains("/_gr/pkg/hydrate_slim.js"), "{body}");
+    }
+
+    #[test]
+    fn bundled_catalog_matches_grapheme_ui_catalog() {
+        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let bundled = std::fs::read_to_string(manifest_dir.join("../catalog/v2.json"))
+            .expect("read capabilities/serve/catalog/v2.json");
+        let canonical = std::fs::read_to_string(
+            manifest_dir.join("../../../crates/grapheme-ui/catalog/v2.json"),
+        )
+        .expect("read crates/grapheme-ui/catalog/v2.json");
+        assert_eq!(
+            bundled, canonical,
+            "capabilities/serve/catalog/v2.json drifted from crates/grapheme-ui/catalog/v2.json"
+        );
     }
 }

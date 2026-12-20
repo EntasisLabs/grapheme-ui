@@ -23,6 +23,7 @@ serde_json = { workspace = true }
 console_error_panic_hook = "0.1"
 js-sys = "0.3.107"
 wasm-bindgen = "0.2.130"
+wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3.107", features = [
     "Clipboard",
     "Document",
@@ -30,6 +31,7 @@ web-sys = { version = "0.3.107", features = [
     "Element",
     "Event",
     "EventTarget",
+    "Headers",
     "History",
     "HtmlAnchorElement",
     "HtmlElement",
@@ -40,7 +42,11 @@ web-sys = { version = "0.3.107", features = [
     "Navigator",
     "Node",
     "NodeList",
+    "Request",
+    "RequestCredentials",
+    "RequestInit",
+    "RequestMode",
+    "Response",
     "SupportedType",
     "Window",
-    "XmlHttpRequest",
 ] }

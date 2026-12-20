@@ -1,20 +1,32 @@
 //! Attach the live session to a document. wasm32 only. No WebGPU.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use grapheme_ui::browser::{BrowserEffects, BrowserLocation};
+use grapheme_ui::browser::{BrowserEffects, BrowserLocation, HostCallError};
 use grapheme_ui::html::{
     ControlReading, DomEvent, DomPatch, DomStep, HtmlSession, RenderOptions, payload_from_control,
 };
 use js_sys::Reflect;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    Document, DomParser, Element, Event, HtmlAnchorElement, MouseEvent, Node, NodeList,
-    SupportedType, XmlHttpRequest,
+    Document, DomParser, Element, Event, Headers, HtmlAnchorElement, MouseEvent, Node, NodeList,
+    Request, RequestCredentials, RequestInit, RequestMode, Response, SupportedType,
 };
+
+const ASYNC_ACTION_PENDING: &str = "__GR_ASYNC_ACTION_PENDING__";
+
+#[derive(Clone)]
+struct PendingServerAction {
+    key: String,
+    name: String,
+    route: String,
+    payload: serde_json::Value,
+    client_state: Option<serde_json::Value>,
+}
 
 struct WebBrowserEffects;
 
@@ -66,68 +78,115 @@ impl BrowserEffects for WebBrowserEffects {
         true
     }
 
-    fn invoke_server_action(
+    fn invoke_server_action_result(
         &self,
         name: &str,
         route: &str,
         payload: &serde_json::Value,
-    ) -> serde_json::Value {
-        let endpoint = format!("/_gr/action/{}", encode_query_component(name));
-        let Ok(xhr) = XmlHttpRequest::new() else {
-            return serde_json::json!({
-                "ok": false,
-                "status": 0,
-                "refused": false,
-                "reason": "transport_error",
-                "action": name,
-                "diagnostic": "failed to construct XmlHttpRequest",
-            });
-        };
-        if xhr.open_with_async("POST", &endpoint, false).is_err() {
-            return serde_json::json!({
-                "ok": false,
-                "status": 0,
-                "refused": false,
-                "reason": "transport_error",
-                "action": name,
-                "diagnostic": format!("failed to open POST {endpoint}"),
-            });
+    ) -> Result<serde_json::Value, HostCallError> {
+        let payload_str = serde_json::to_string(payload).unwrap_or_default();
+        let key = format!("{name}\0{route}\0{payload_str}");
+        if let Some(cached) = ACTION_RESULTS.with(|cache| cache.borrow().get(&key).cloned()) {
+            return Ok(cached);
         }
-        let _ = xhr.set_request_header("Content-Type", "application/json");
-        let _ = xhr.set_request_header("Accept", "application/json");
-        let body = serde_json::json!({
-            "route": route,
-            "payload": payload,
-        })
-        .to_string();
-        if let Err(err) = xhr.send_with_opt_str(Some(&body)) {
-            return serde_json::json!({
-                "ok": false,
-                "status": 0,
-                "refused": false,
-                "reason": "transport_error",
-                "action": name,
-                "diagnostic": format!("POST {endpoint} failed: {err:?}"),
+        let client_state = CURRENT_CLIENT_STATE.with(|slot| slot.borrow().clone());
+        PENDING_ACTION.with(|slot| {
+            *slot.borrow_mut() = Some(PendingServerAction {
+                key,
+                name: name.to_string(),
+                route: route.to_string(),
+                payload: payload.clone(),
+                client_state,
             });
-        }
-        let status = xhr.status().unwrap_or(0);
-        let text = xhr.response_text().ok().flatten().unwrap_or_default();
-        if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(obj) = parsed.as_object_mut() {
-                obj.entry("status".to_string())
-                    .or_insert_with(|| serde_json::json!(status));
-            }
-            return parsed;
-        }
-        serde_json::json!({
-            "ok": false,
-            "status": status,
-            "refused": status == 403,
-            "reason": "invalid_response",
-            "action": name,
-            "diagnostic": format!("HTTP {status}: non-JSON server action response"),
-        })
+        });
+        Err(HostCallError::Fatal(ASYNC_ACTION_PENDING.to_string()))
     }
+}
+
+async fn fetch_server_action(pending: &PendingServerAction) -> serde_json::Value {
+    let endpoint = format!("/_gr/action/{}", encode_query_component(&pending.name));
+    let Some(window) = web_sys::window() else {
+        return transport_error(&pending.name, "browser window unavailable");
+    };
+    let Ok(headers) = Headers::new() else {
+        return transport_error(&pending.name, "failed to construct fetch Headers");
+    };
+    let _ = headers.set("Content-Type", "application/json");
+    let _ = headers.set("Accept", "application/json");
+    let _ = headers.set("X-Gr-Action", "1");
+
+    let mut body = serde_json::json!({
+        "route": pending.route,
+        "payload": pending.payload,
+    });
+    if let Some(ref state) = pending.client_state
+        && let Some(obj) = body.as_object_mut()
+    {
+        obj.insert("state".to_string(), state.clone());
+    }
+    let body_str = body.to_string();
+
+    let init = RequestInit::new();
+    init.set_method("POST");
+    init.set_headers(&headers);
+    init.set_credentials(RequestCredentials::SameOrigin);
+    init.set_mode(RequestMode::SameOrigin);
+    init.set_body(&JsValue::from_str(&body_str));
+
+    let Ok(request) = Request::new_with_str_and_init(&endpoint, &init) else {
+        return transport_error(&pending.name, &format!("failed to build POST {endpoint}"));
+    };
+    let resp_val = match JsFuture::from(window.fetch_with_request(&request)).await {
+        Ok(val) => val,
+        Err(err) => {
+            return transport_error(&pending.name, &format!("POST {endpoint} failed: {err:?}"));
+        }
+    };
+    let Ok(response) = resp_val.dyn_into::<Response>() else {
+        return transport_error(&pending.name, "fetch did not return a Response");
+    };
+    let status = response.status();
+    let text_promise = match response.text() {
+        Ok(p) => p,
+        Err(err) => {
+            return transport_error(
+                &pending.name,
+                &format!("failed to read HTTP {status} body: {err:?}"),
+            );
+        }
+    };
+    let text = JsFuture::from(text_promise)
+        .await
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+
+    if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&text) {
+        if let Some(obj) = parsed.as_object_mut() {
+            obj.entry("status".to_string())
+                .or_insert_with(|| serde_json::json!(status));
+        }
+        return parsed;
+    }
+    serde_json::json!({
+        "ok": false,
+        "status": status,
+        "refused": status == 403,
+        "reason": "invalid_response",
+        "action": pending.name,
+        "diagnostic": format!("HTTP {status}: non-JSON server action response"),
+    })
+}
+
+fn transport_error(action: &str, diagnostic: &str) -> serde_json::Value {
+    serde_json::json!({
+        "ok": false,
+        "status": 0,
+        "refused": false,
+        "reason": "transport_error",
+        "action": action,
+        "diagnostic": diagnostic,
+    })
 }
 
 fn encode_query_component(input: &str) -> String {
@@ -152,6 +211,10 @@ thread_local! {
     static BOUND: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static PAINTING: Cell<bool> = const { Cell::new(false) };
     static NAV_INSTALLED: Cell<bool> = const { Cell::new(false) };
+    static NAV_EPOCH: Cell<u64> = const { Cell::new(0) };
+    static ACTION_RESULTS: RefCell<HashMap<String, serde_json::Value>> = RefCell::new(HashMap::new());
+    static PENDING_ACTION: RefCell<Option<PendingServerAction>> = const { RefCell::new(None) };
+    static CURRENT_CLIENT_STATE: RefCell<Option<serde_json::Value>> = const { RefCell::new(None) };
 }
 
 pub fn hydrate(source: &str) -> Result<(), JsValue> {
@@ -272,13 +335,58 @@ fn on_event(event: &Event) -> Result<(), JsValue> {
 }
 
 fn dispatch_and_paint(dom_event: &DomEvent) -> Result<(), JsValue> {
-    let patches = LIVE.with(|slot| {
+    let client_state = LIVE.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|live| live.session.state_snapshot().ok())
+    });
+    CURRENT_CLIENT_STATE.with(|slot| {
+        *slot.borrow_mut() = client_state;
+    });
+    PENDING_ACTION.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+
+    let dispatch_result = LIVE.with(|slot| {
         let mut live = slot.borrow_mut();
         let live = live
             .as_mut()
             .ok_or_else(|| js_err("hydration has no session"))?;
-        live.session.dispatch(dom_event).map_err(html_err)
+        Ok::<_, JsValue>(live.session.dispatch(dom_event))
     })?;
+
+    CURRENT_CLIENT_STATE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+
+    let patches = match dispatch_result {
+        Ok(patches) => {
+            ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
+            patches
+        }
+        Err(err) => {
+            if let Some(pending) = PENDING_ACTION.with(|slot| slot.borrow_mut().take()) {
+                let epoch = NAV_EPOCH.with(Cell::get);
+                let replay_event = dom_event.clone();
+                wasm_bindgen_futures::spawn_local(async move {
+                    let response = fetch_server_action(&pending).await;
+                    if NAV_EPOCH.with(Cell::get) != epoch {
+                        return;
+                    }
+                    ACTION_RESULTS.with(|cache| {
+                        cache.borrow_mut().insert(pending.key, response);
+                    });
+                    if let Err(err) = dispatch_and_paint(&replay_event) {
+                        report_error(&err);
+                    }
+                });
+                return Ok(());
+            }
+            ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
+            return Err(html_err(err));
+        }
+    };
+
     let document = LIVE
         .with(|slot| slot.borrow().as_ref().map(|live| live.document.clone()))
         .ok_or_else(|| js_err("hydration has no session"))?;
@@ -689,54 +797,79 @@ fn looks_like_static_asset(pathname: &str) -> bool {
 }
 
 fn navigate_to(dest: &str, push_history: bool) {
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let Some(document) = window.document() else {
-        return;
-    };
-    if !try_spa_swap(&window, &document, dest, push_history) {
-        let _ = window.location().assign(dest);
-    }
+    let epoch = NAV_EPOCH.with(|cell| {
+        let next = cell.get().wrapping_add(1);
+        cell.set(next);
+        next
+    });
+    ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
+    PENDING_ACTION.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+
+    let dest = dest.to_string();
+    wasm_bindgen_futures::spawn_local(async move {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let html = fetch_spa_html(&window, &dest).await;
+        if NAV_EPOCH.with(Cell::get) != epoch {
+            return;
+        }
+        let swapped =
+            html.is_some_and(|body| apply_spa_swap(&window, &document, &dest, push_history, &body));
+        if !swapped {
+            let _ = window.location().assign(&dest);
+        }
+    });
 }
 
-fn try_spa_swap(
-    window: &web_sys::Window,
-    document: &Document,
-    dest: &str,
-    push_history: bool,
-) -> bool {
-    let Ok(xhr) = XmlHttpRequest::new() else {
-        return false;
-    };
-    if xhr.open_with_async("GET", dest, false).is_err() {
-        return false;
-    }
-    let _ = xhr.set_request_header("X-Gr-Nav", "1");
-    let _ = xhr.set_request_header("Accept", "text/html");
-    if xhr.send().is_err() {
-        return false;
-    }
-    let status = xhr.status().unwrap_or(0);
+async fn fetch_spa_html(window: &web_sys::Window, dest: &str) -> Option<String> {
+    let headers = Headers::new().ok()?;
+    let _ = headers.set("X-Gr-Nav", "1");
+    let _ = headers.set("Accept", "text/html");
+    let init = RequestInit::new();
+    init.set_method("GET");
+    init.set_headers(&headers);
+    init.set_credentials(RequestCredentials::SameOrigin);
+    init.set_mode(RequestMode::SameOrigin);
+    let request = Request::new_with_str_and_init(dest, &init).ok()?;
+    let resp_val = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .ok()?;
+    let response: Response = resp_val.dyn_into().ok()?;
+    let status = response.status();
     if status == 0 || status >= 500 {
-        return false;
+        return None;
     }
-    let content_type = xhr
-        .get_response_header("content-type")
+    let content_type = response
+        .headers()
+        .get("content-type")
         .ok()
         .flatten()
         .unwrap_or_default()
         .to_ascii_lowercase();
     if !content_type.contains("text/html") {
-        return false;
+        return None;
     }
-    let Ok(Some(html)) = xhr.response_text() else {
-        return false;
-    };
+    let text_promise = response.text().ok()?;
+    JsFuture::from(text_promise).await.ok()?.as_string()
+}
+
+fn apply_spa_swap(
+    window: &web_sys::Window,
+    document: &Document,
+    dest: &str,
+    push_history: bool,
+    html: &str,
+) -> bool {
     let Ok(parser) = DomParser::new() else {
         return false;
     };
-    let Ok(next_doc) = parser.parse_from_string(&html, SupportedType::TextHtml) else {
+    let Ok(next_doc) = parser.parse_from_string(html, SupportedType::TextHtml) else {
         return false;
     };
     let Ok(Some(next_root)) = next_doc.query_selector("#gr-root") else {

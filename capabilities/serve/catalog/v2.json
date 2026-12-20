@@ -1,0 +1,167 @@
+{
+  "$catalog": "grapheme-ui/v2",
+  "elements": [
+    {
+      "name": "Column",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "gap", "type": "Int" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Row",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "gap", "type": "Int" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Text",
+      "role": "text",
+      "content": true,
+      "children": false,
+      "props": [
+        { "name": "content", "type": "Text" },
+        { "name": "role", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Button",
+      "role": "button",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "label", "type": "String" },
+        { "name": "variant", "type": "String" },
+        { "name": "enabled", "type": "Bool" }
+      ],
+      "events": [{ "name": "click", "payload": [] }]
+    },
+    {
+      "name": "TextField",
+      "role": "textbox",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "value", "type": "Text" },
+        { "name": "placeholder", "type": "String" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": [
+        {
+          "name": "change",
+          "payload": [{ "name": "value", "type": "String" }]
+        }
+      ]
+    },
+    {
+      "name": "Spacer",
+      "role": "presentation",
+      "content": false,
+      "children": false,
+      "props": [],
+      "events": []
+    },
+    {
+      "name": "Stack",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [],
+      "events": []
+    },
+    {
+      "name": "Scroll",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [],
+      "events": []
+    },
+    {
+      "name": "Link",
+      "role": "link",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "label", "type": "Text" },
+        { "name": "href", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "Grid",
+      "role": "group",
+      "content": false,
+      "children": true,
+      "props": [
+        { "name": "columns", "type": { "list": "Float" } }
+      ],
+      "events": []
+    },
+    {
+      "name": "Markdown",
+      "role": "text",
+      "content": true,
+      "children": false,
+      "props": [
+        { "name": "content", "type": "Text" }
+      ],
+      "events": []
+    },
+    {
+      "name": "CodeBlock",
+      "role": "text",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "code", "type": "Text" },
+        { "name": "title", "type": "String" },
+        { "name": "language", "type": "String" }
+      ],
+      "events": []
+    },
+    {
+      "name": "CodeEditor",
+      "role": "textbox",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "value", "type": "Text" },
+        { "name": "language", "type": "String" },
+        { "name": "placeholder", "type": "String" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": [
+        {
+          "name": "change",
+          "payload": [{ "name": "value", "type": "String" }]
+        },
+        {
+          "name": "submit",
+          "payload": []
+        }
+      ]
+    },
+    {
+      "name": "Image",
+      "role": "image",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "src", "type": "String" },
+        { "name": "alt", "type": "String" }
+      ],
+      "events": []
+    }
+  ]
+}

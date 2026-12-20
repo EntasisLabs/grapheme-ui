@@ -159,6 +159,18 @@ impl HtmlSession {
         &self.snapshot.actions
     }
 
+    /// Snapshot the current store state as JSON (used to pass client state
+    /// into typed server actions).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HtmlError::Session`] if the store snapshot cannot be read.
+    pub fn state_snapshot(&self) -> Result<JsonValue, HtmlError> {
+        self.session
+            .snapshot(&self.snapshot.store)
+            .map_err(|err| HtmlError::Session(err.to_string()))
+    }
+
     /// Render the session's current tree as a complete HTML document.
     ///
     /// Useful for server-side rendering after invoking a loader mutation or task.
