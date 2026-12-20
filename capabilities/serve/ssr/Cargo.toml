@@ -1,0 +1,16 @@
+[package]
+name = "grapheme-serve-ssr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Sandboxed WASI/WASIX SSR renderer and file-based router for the Grapheme `serve` external capability"
+
+[[bin]]
+name = "serve_ssr"
+path = "src/main.rs"
+
+[dependencies]
+grapheme-ui = { workspace = true, default-features = false, features = ["html"] }
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -52,8 +52,8 @@ web-time = { workspace = true }
 notify = { workspace = true }
 
 # The wasm frame loop yields with `requestAnimationFrame` so the current view
-# paints before a task body runs. Host tests do not link this.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
+# paints before a task body runs. Host tests and WASI builds do not link this.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 wasm-bindgen = "=0.2.130"
 web-sys = { version = "=0.3.107", features = ["Window"] }
 

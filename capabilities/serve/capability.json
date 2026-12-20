@@ -1,0 +1,155 @@
+{
+  "$schema": "grapheme.capability/v1",
+  "id": "serve",
+  "version": "0.1.0",
+  "runtime": {
+    "kind": "hybrid",
+    "entry_gr": "serve.gr",
+    "wasm": "serve_ssr.wasm",
+    "abi": "wasix_v1"
+  },
+  "cli": {
+    "command": "serve",
+    "summary": "Serve a Grapheme site with file-based routing, per-request SSR, and live reload",
+    "entry": "ServeCli"
+  },
+  "compiler": {
+    "element_catalog": "../../crates/grapheme-ui/catalog/v2.json",
+    "modules": [
+      {
+        "module_id": "serve_ssr",
+        "backing": "wasm",
+        "ops": [
+          {
+            "op": "parse_cli",
+            "effect": "pure",
+            "args": [
+              { "name": "context", "type": "Object", "required": true }
+            ]
+          },
+          {
+            "op": "resolve_plan",
+            "effect": "pure",
+            "args": [
+              { "name": "request", "type": "Object", "required": true },
+              { "name": "context", "type": "Object", "required": false },
+              { "name": "entries", "type": "Array", "required": false },
+              { "name": "route_entries", "type": "Array", "required": false },
+              { "name": "public_entries", "type": "Array", "required": false }
+            ]
+          },
+          {
+            "op": "render_page",
+            "effect": "pure",
+            "args": [
+              { "name": "source", "type": "String", "required": true },
+              { "name": "glyph", "type": "String", "required": false },
+              { "name": "loader", "type": "String", "required": false },
+              { "name": "loader_args", "type": "Object", "required": false },
+              { "name": "meta", "type": "Object", "required": false },
+              { "name": "hydrate_pkg", "type": "String", "required": false },
+              { "name": "hmr_path", "type": "String", "required": false },
+              { "name": "status", "type": "Int", "required": false }
+            ]
+          },
+          {
+            "op": "render_error",
+            "effect": "pure",
+            "args": [
+              { "name": "status", "type": "Int", "required": true },
+              { "name": "title", "type": "String", "required": true },
+              { "name": "message", "type": "String", "required": true },
+              { "name": "hmr_path", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "static_response",
+            "effect": "pure",
+            "args": [
+              { "name": "path", "type": "String", "required": true },
+              { "name": "content_base64", "type": "String", "required": true }
+            ]
+          }
+        ]
+      },
+      {
+        "module_id": "serve",
+        "backing": "host",
+        "ops": [
+          {
+            "op": "redirect",
+            "effect": "control",
+            "args": [
+              { "name": "to", "type": "String", "required": true },
+              { "name": "status", "type": "Int", "required": false }
+            ]
+          },
+          {
+            "op": "status",
+            "effect": "control",
+            "args": [
+              { "name": "code", "type": "Int", "required": true }
+            ]
+          },
+          {
+            "op": "set_header",
+            "effect": "control",
+            "args": [
+              { "name": "name", "type": "String", "required": true },
+              { "name": "value", "type": "String", "required": true }
+            ]
+          },
+          {
+            "op": "action",
+            "effect": "network",
+            "args": [
+              { "name": "name", "type": "String", "required": true },
+              { "name": "payload", "type": "Object", "required": false }
+            ]
+          }
+        ]
+      },
+      {
+        "module_id": "browser",
+        "backing": "client",
+        "ops": [
+          {
+            "op": "compile_and_run",
+            "effect": "pure",
+            "args": [
+              { "name": "source", "type": "String", "required": true }
+            ]
+          },
+          {
+            "op": "location",
+            "effect": "pure",
+            "args": []
+          },
+          {
+            "op": "replace_url",
+            "effect": "io",
+            "args": [
+              { "name": "example", "type": "String", "required": false },
+              { "name": "hash", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "copy_text",
+            "effect": "io",
+            "args": [
+              { "name": "text", "type": "String", "required": true }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "grants": {
+    "requires": [
+      "net.listen",
+      "fs.read",
+      "fs.watch",
+      "compiler.compile"
+    ]
+  }
+}
