@@ -110,3 +110,10 @@ pub use surface::{
     DrainStatus, ERROR_OVERLAY_KEY, GraphemeNode, GraphemeSurface, ProjectedNode, install,
     with_driven_surface,
 };
+
+/// Complete merged `grapheme-ui/v2` element catalog JSON (combining `rndr_view`
+/// standard widgets and `grapheme-ui`'s layout/reading elements).
+#[cfg(feature = "compiler")]
+pub fn standard_catalog_json() -> String {
+    registry::AdapterRegistry::standard().catalog_json()
+}

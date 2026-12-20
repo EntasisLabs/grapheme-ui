@@ -10,6 +10,8 @@
 //! `compiler.*` calls through the host runtime and delegates pure routing,
 //! CLI argument parsing, MIME mapping, and `grapheme-ui::html` SSR here.
 
+mod site_build;
+
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 
@@ -94,6 +96,8 @@ fn dispatch(op: &str, args: &JsonValue) -> Result<JsonValue, String> {
         "render_error" => op_render_error(args),
         "static_response" => op_static_response(args),
         "json_response" => op_json_response(args),
+        "site_build_init" => site_build::op_site_build_init(args),
+        "site_build_step" => site_build::op_site_build_step(args),
         other => Err(format!("unknown serve_ssr op '{other}'")),
     }
 }
@@ -1534,15 +1538,37 @@ glyph PostApp on PostState {
     #[test]
     fn bundled_catalog_matches_grapheme_ui_catalog() {
         let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let bundled = std::fs::read_to_string(manifest_dir.join("../catalog/v2.json"))
-            .expect("read capabilities/serve/catalog/v2.json");
-        let canonical = std::fs::read_to_string(
-            manifest_dir.join("../../../crates/grapheme-ui/catalog/v2.json"),
+        let bundled: JsonValue = serde_json::from_str(
+            &std::fs::read_to_string(manifest_dir.join("../catalog/v2.json"))
+                .expect("read capabilities/serve/catalog/v2.json"),
         )
-        .expect("read crates/grapheme-ui/catalog/v2.json");
-        assert_eq!(
-            bundled, canonical,
-            "capabilities/serve/catalog/v2.json drifted from crates/grapheme-ui/catalog/v2.json"
+        .expect("parse bundled catalog");
+        let canonical: JsonValue = serde_json::from_str(
+            &std::fs::read_to_string(
+                manifest_dir.join("../../../crates/grapheme-ui/catalog/v2.json"),
+            )
+            .expect("read crates/grapheme-ui/catalog/v2.json"),
+        )
+        .expect("parse canonical catalog");
+        assert_eq!(bundled["$catalog"], canonical["$catalog"]);
+        let bundled_elements = bundled["elements"].as_array().expect("bundled elements");
+        let canonical_elements = canonical["elements"]
+            .as_array()
+            .expect("canonical elements");
+        for elem in canonical_elements {
+            let name = elem["name"].as_str().expect("element name");
+            assert!(
+                bundled_elements
+                    .iter()
+                    .any(|b| b["name"].as_str() == Some(name)),
+                "capabilities/serve/catalog/v2.json missing canonical element '{name}'"
+            );
+        }
+        assert!(
+            bundled_elements
+                .iter()
+                .any(|b| b["name"].as_str() == Some("Divider")),
+            "capabilities/serve/catalog/v2.json must include merged rndr_view widgets such as Divider"
         );
     }
 }

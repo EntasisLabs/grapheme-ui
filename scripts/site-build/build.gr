@@ -1,0 +1,65 @@
+// Grapheme static site build workflow for grapheme-lang.org.
+//
+// Runs directly through `grapheme site-build` under explicit least-privilege
+// `fs.read` / `fs.write` / `compiler.compile` grants — no Python required.
+//
+// - `fs.read_file` / `fs.read_base64` read `.gr` pages, static assets, and `DOCS_DIR/*.md`
+// - `compiler.eval_store` compiles every page (including stamped docs) in-memory on the host
+// - `serve_ssr.site_build_*` runs in sandboxed `serve_ssr.wasm` (zero I/O) to rewrite
+//   doc links, stamp `docs.gr`, render HTML + hydration loader, and emit metadata files
+// - `fs.write_file` / `fs.write_base64` write build outputs strictly inside `$OUT`
+
+query BuildSite($context: Any) {
+  serve_ssr.site_build_init(context: $context)
+  |> BuildLoop
+}
+
+iterator BuildLoop on Any @loop(max: 256, merge: "replace") {
+  match $state.action {
+    case done => return
+    case read_file => StepReadFile
+    case read_base64 => StepReadBase64
+    case compile_store => StepCompileStore
+    case write_file => StepWriteFile
+    case write_base64 => StepWriteBase64
+    default => return
+  }
+}
+
+iterator StepReadFile on Any {
+  fs.read_file(path: $state.path, pass: $state.build_state)
+  |> serve_ssr.site_build_step(state: $state.pass, result: $state)
+}
+
+iterator StepReadBase64 on Any {
+  fs.read_base64(path: $state.path, pass: $state.build_state)
+  |> serve_ssr.site_build_step(state: $state.pass, result: $state)
+}
+
+iterator StepCompileStore on Any {
+  compiler.eval_store(
+    source: $state.source,
+    glyph: $state.glyph,
+    include_artifact: true,
+    pass: $state.build_state
+  )
+  |> serve_ssr.site_build_step(state: $state.pass, result: $state)
+}
+
+iterator StepWriteFile on Any {
+  fs.write_file(
+    path: $state.path,
+    content: $state.content,
+    pass: $state.build_state
+  )
+  |> serve_ssr.site_build_step(state: $state.pass, result: $state)
+}
+
+iterator StepWriteBase64 on Any {
+  fs.write_base64(
+    path: $state.path,
+    content_base64: $state.content_base64,
+    pass: $state.build_state
+  )
+  |> serve_ssr.site_build_step(state: $state.pass, result: $state)
+}

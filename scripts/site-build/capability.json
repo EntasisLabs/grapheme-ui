@@ -1,0 +1,108 @@
+{
+  "$schema": "grapheme.capability/v1",
+  "id": "site-build",
+  "version": "0.6.0",
+  "grapheme_version": ">=0.14.0",
+  "runtime": {
+    "kind": "hybrid",
+    "entry_gr": "build.gr",
+    "wasm": "serve_ssr.wasm",
+    "abi": "wasix_v1"
+  },
+  "cli": {
+    "command": "site-build",
+    "summary": "Build the static + wasm-hydrated grapheme-lang.org site using a Grapheme workflow",
+    "entry": "BuildSite"
+  },
+  "compiler": {
+    "element_catalog": "catalog/v2.json",
+    "modules": [
+      {
+        "module_id": "serve_ssr",
+        "backing": "wasm",
+        "ops": [
+          {
+            "op": "site_build_init",
+            "effect": "pure",
+            "args": [
+              { "name": "context", "type": "Object", "required": true }
+            ]
+          },
+          {
+            "op": "site_build_step",
+            "effect": "pure",
+            "args": [
+              { "name": "state", "type": "Object", "required": true },
+              { "name": "result", "type": "Object", "required": true }
+            ]
+          }
+        ]
+      },
+      {
+        "module_id": "browser",
+        "backing": "client",
+        "ops": [
+          {
+            "op": "run_grapheme",
+            "effect": "pure",
+            "args": [
+              { "name": "source", "type": "String", "required": true },
+              { "name": "args", "type": "Any", "required": false }
+            ]
+          },
+          {
+            "op": "location",
+            "effect": "pure",
+            "args": []
+          },
+          {
+            "op": "replace_url",
+            "effect": "io",
+            "args": [
+              { "name": "example", "type": "String", "required": false },
+              { "name": "hash", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "copy_text",
+            "effect": "io",
+            "args": [
+              { "name": "text", "type": "String", "required": true }
+            ]
+          },
+          {
+            "op": "encode_share",
+            "effect": "pure",
+            "args": [
+              { "name": "source", "type": "String", "required": true },
+              { "name": "args", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "decode_share",
+            "effect": "pure",
+            "args": [
+              { "name": "code", "type": "String", "required": false },
+              { "name": "hash", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "share_playground",
+            "effect": "io",
+            "args": [
+              { "name": "source", "type": "String", "required": true },
+              { "name": "args", "type": "String", "required": false }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "grants": {
+    "requires": [
+      "fs.read",
+      "fs.write",
+      "compiler.compile"
+    ]
+  }
+}
