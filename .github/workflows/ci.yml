@@ -204,16 +204,20 @@ jobs:
           "$GRAPHEME" --help 2>&1 | grep -q "serve"
           "$GRAPHEME" serve init "$TMPDIR/my-site" --template fullstack
 
-          # Unknown flag must fail cleanly.
+          # Unknown flag and mistyped project dir must fail cleanly.
           if "$GRAPHEME" serve "$TMPDIR/my-site" --bogus-flag >/dev/null 2>&1; then
             echo "expected unknown flag to fail"
+            exit 1
+          fi
+          if "$GRAPHEME" serve "$TMPDIR/does-not-exist-dir" >/dev/null 2>&1; then
+            echo "expected mistyped project dir to fail"
             exit 1
           fi
 
           # 1) Production mode (HMR off by default)
           "$GRAPHEME" serve "$TMPDIR/my-site" --port 4188 >"$TMPDIR/prod.log" 2>&1 &
           PID_PROD=$!
-          for _ in $(seq 1 40); do
+          for _ in $(seq 1 120); do
             if curl -sf http://127.0.0.1:4188/ >/dev/null; then break; fi
             sleep 0.25
           done
@@ -234,26 +238,32 @@ jobs:
           STATUS_404="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4188/does-not-exist)"
           test "$STATUS_404" = "404"
 
-          # Server actions: 200 with client state, 403 not_exposed, 403 capability_refused, 403 CSRF, 405 GET.
+          # Server actions: 200 with client state, 403 not_exposed, 403 capability_refused, 403 CSRF (missing & mismatch), 405 GET.
           ACT_OK="$(curl -sf -X POST http://127.0.0.1:4188/_gr/action/ServerReadInfo \
             -H 'Content-Type: application/json' \
             -H 'Origin: http://127.0.0.1:4188' \
+            -H 'X-Gr-Action: 1' \
             -d '{"route":"/posts/ci-check","payload":{},"state":{"likes":7}}')"
           echo "$ACT_OK" | grep -q '"ok":true'
           echo "$ACT_OK" | grep -q '"likes":7'
 
           STATUS_SECRET="$(curl -s -o "$TMPDIR/secret.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/SecretReset \
-            -H 'Content-Type: application/json' -d '{"route":"/posts/ci-check","payload":{}}')"
+            -H 'Content-Type: application/json' -H 'X-Gr-Action: 1' -d '{"route":"/posts/ci-check","payload":{}}')"
           test "$STATUS_SECRET" = "403"
           grep -q '"not_exposed"' "$TMPDIR/secret.json"
 
           STATUS_SQL="$(curl -s -o "$TMPDIR/sql.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/ForbiddenSql \
-            -H 'Content-Type: application/json' -d '{"route":"/posts/ci-check","payload":{}}')"
+            -H 'Content-Type: application/json' -H 'X-Gr-Action: 1' -d '{"route":"/posts/ci-check","payload":{}}')"
           test "$STATUS_SQL" = "403"
           grep -q '"capability_refused"' "$TMPDIR/sql.json"
 
+          STATUS_BARE="$(curl -s -o "$TMPDIR/bare.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/ServerReadInfo \
+            -H 'Content-Type: application/json' -d '{"route":"/posts/ci-check","payload":{}}')"
+          test "$STATUS_BARE" = "403"
+          grep -q '"csrf_missing_origin"' "$TMPDIR/bare.json"
+
           STATUS_CSRF="$(curl -s -o "$TMPDIR/csrf.json" -w '%{http_code}' -X POST http://127.0.0.1:4188/_gr/action/ServerReadInfo \
-            -H 'Content-Type: application/json' -H 'Origin: https://evil.example' \
+            -H 'Content-Type: application/json' -H 'Origin: https://evil.example' -H 'X-Gr-Action: 1' \
             -d '{"route":"/posts/ci-check","payload":{}}')"
           test "$STATUS_CSRF" = "403"
           grep -q '"csrf_origin_mismatch"' "$TMPDIR/csrf.json"
@@ -267,7 +277,7 @@ jobs:
           # 2) Dev mode (--dev enables HMR EventSource & route reload)
           "$GRAPHEME" serve "$TMPDIR/my-site" --dev --port 4189 >"$TMPDIR/dev.log" 2>&1 &
           PID_DEV=$!
-          for _ in $(seq 1 40); do
+          for _ in $(seq 1 120); do
             if curl -sf http://127.0.0.1:4189/ >/dev/null; then break; fi
             sleep 0.25
           done

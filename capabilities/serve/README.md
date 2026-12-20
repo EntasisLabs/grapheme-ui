@@ -26,11 +26,16 @@ grapheme serve my-site --dev
 ## Server Actions, CSRF, State Passing & SPA Navigation
 
 - **Typed async server actions (`POST /_gr/action/<name>`)**: UI `task` blocks invoke `serve.action(name: "MyAction", payload: ...)` over same-origin async `fetch` (`credentials: same-origin`, `X-Gr-Action: 1`). The browser automatically snapshots the current client store state (`state`) in the request body so server actions observe client edits cleanly.
+  - **Security note (`client_state` trust boundary):** Client state is hydrated onto mutable store fields **after** `Load` so server actions can read interactive UI state (form inputs, counters, selections). Treat `client_state` as untrusted user input — **never** trust client-writable store fields for authentication, roles, or authorization decisions. Verify identity and permissions server-side (e.g. from signed `HttpOnly` cookies or server-owned state).
 - **Fail-closed security boundary**:
-  1. **CSRF guard**: Rejects non-`POST` with `405` and cross-origin `Origin` or `Sec-Fetch-Site: cross-site` requests with `403` (`csrf_origin_mismatch` / `csrf_cross_site`).
+  1. **CSRF guard**: Rejects non-`POST` with `405`, rejects cross-origin `Origin` (`403 csrf_origin_mismatch`) and `Sec-Fetch-Site: cross-site` (`403 csrf_cross_site`), and requires at least one positive same-origin signal (validated `Origin`, `Sec-Fetch-Site: same-origin`, or custom `X-Gr-Action: 1` header; bare requests fail with `403 csrf_missing_origin`).
   2. **Exposure gate**: Target action must appear in the route glyph's `expose` list (`403 not_exposed`).
   3. **Capability policy**: All host calls inside the server action run under the mount's `PolicyGuard` (`403 capability_refused` with RFC-0007 effect receipts).
 - **Async SPA navigation**: Same-origin `<a>` clicks inside `#gr-root` fetch the SSR HTML asynchronously (`X-Gr-Nav: 1`), swap `<title>`, `<style>`, `#gr-root`, and embedded scripts via `history.pushState` (with `popstate` Back/Forward support and stale-navigation guards), and re-hydrate in-place without reloading the page.
+
+## Release Tags
+
+Prebuilt `serve` capability bundles are published via `.github/workflows/release-serve.yml` on `serve-v*` tags (for example `serve-v0.6.0`), keeping capability releases isolated from `grapheme-ui` crate releases (`v0.6.0`).
 
 ## Building & Packaging Locally
 

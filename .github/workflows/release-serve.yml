@@ -3,11 +3,11 @@ name: Release serve capability
 on:
   push:
     tags:
-      - "v*"
+      - "serve-v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to attach assets to (optional when dry-run)"
+        description: "Release tag to attach assets to (e.g. serve-v0.6.0; leave empty for dry-run)"
         required: false
         default: ""
 
@@ -23,6 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validate serve-v* tag matches capability.json version
+        if: startsWith(github.ref, 'refs/tags/serve-v')
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#serve-v}"
+          CAP_VER="$(python3 -c 'import json; print(json.load(open("capabilities/serve/capability.json"))["version"])')"
+          if [[ "$TAG_VER" != "$CAP_VER" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} (version ${TAG_VER}) does not match capabilities/serve/capability.json version (${CAP_VER})" >&2
+            exit 1
+          fi
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1,wasm32-unknown-unknown
@@ -50,7 +61,7 @@ jobs:
             capabilities/serve/dist/SHA256SUMS
 
       - name: Attach bundle to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        if: startsWith(github.ref, 'refs/tags/serve-v') || inputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
