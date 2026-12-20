@@ -1261,6 +1261,7 @@ dependencies = [
 name = "grapheme-serve-ssr"
 version = "0.5.0"
 dependencies = [
+ "grapheme-artifact",
  "grapheme-sdk",
  "grapheme-ui",
  "serde",
@@ -1440,6 +1441,7 @@ dependencies = [
  "js-sys",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

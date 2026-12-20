@@ -1,0 +1,108 @@
+// Dynamic route (`/posts/:slug`) demonstrating server `Load`, client state
+// passing, typed server actions (`serve.action`), and fail-closed policy refusals.
+
+struct FileRead {
+  content: String
+}
+
+struct ServerNoteSnapshot {
+  likes: Int
+  server_file: FileRead
+}
+
+struct ServerOkResponse {
+  ok: Bool
+  status: Int
+  state: ServerNoteSnapshot
+}
+
+struct ServerRefusalResponse {
+  ok: Bool
+  status: Int
+  refused: Bool
+  reason: String
+  diagnostic: String
+}
+
+state PostState {
+  current_slug: String = "untitled"
+  likes: Int = 0
+  server_file: FileRead = { content: "not yet called" }
+  last_ok: ServerOkResponse = {
+    ok: false,
+    status: 0,
+    state: { likes: 0, server_file: { content: "not yet called" } }
+  }
+  last_refusal: ServerRefusalResponse = {
+    ok: false,
+    status: 0,
+    refused: false,
+    reason: "",
+    diagnostic: ""
+  }
+}
+
+mutation Load($slug: String) on PostState {
+  apply { current_slug: $slug }
+}
+
+mutation Like on PostState {
+  apply { likes: $likes + 1 }
+}
+
+// Intentionally NOT in `expose`: POST /_gr/action/SecretReset fails closed with 403.
+mutation SecretReset on PostState {
+  apply { likes: 0 }
+}
+
+// Exposed server action reading public/hello.txt via granted `fs.read`.
+// Also observes client `likes` state hydrated by `POST /_gr/action/ServerReadInfo`.
+task ServerReadInfo on PostState {
+  fs.read_file(path: "public/hello.txt")
+  apply { server_file: $current }
+}
+
+// Exposed server action calling ungranted `sql.query`: refused with 403 by PolicyGuard.
+task ForbiddenSql on PostState {
+  sql.query(connection: "prod", sql: "select 1")
+  apply { server_file: $current }
+}
+
+task CallServerRead on PostState {
+  serve.action(name: "ServerReadInfo")
+  apply { last_ok: $current }
+}
+
+task CallForbiddenSql on PostState {
+  serve.action(name: "ForbiddenSql")
+  apply { last_refusal: $current }
+}
+
+view PostView on PostState {
+  Column(gap: 16) {
+    style {
+      padding: 32
+      max: { width: 720 }
+    }
+    back: Link(label: "← Back to home", href: "/")
+    title: Text("Post: {$current_slug}") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    subtitle: Text("Dynamic [slug] loader + async fetch server actions + client state passing.")
+    actions: Row(gap: 12) {
+      like_btn: Button(label: "Likes: {$likes}") { on click: Like }
+      server_btn: Button(label: "Run ServerReadInfo") { on click: CallServerRead }
+      refusal_btn: Button(label: "Run ForbiddenSql (403)") { on click: CallForbiddenSql }
+    }
+    server_result: Text("Server status: {$last_ok.status} | server saw likes: {$last_ok.state.likes} | note: {$last_ok.state.server_file.content}")
+    refusal_result: Text("Refusal status: {$last_refusal.status} | {$last_refusal.reason} {$last_refusal.diagnostic}")
+  }
+}
+
+glyph PostPage on PostState {
+  expose Like, ServerReadInfo, ForbiddenSql
+  PostView
+}

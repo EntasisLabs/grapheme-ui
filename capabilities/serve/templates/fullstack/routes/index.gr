@@ -1,0 +1,40 @@
+// Home route (`/`) for the full-stack Grapheme template.
+state HomeState {
+  clicks: Int = 0
+}
+
+mutation Increment on HomeState {
+  apply { clicks: $clicks + 1 }
+}
+
+view HomeView on HomeState {
+  Column(gap: 16) {
+    style {
+      padding: 32
+      max: { width: 720 }
+    }
+    heading: Text("{{project_name}}") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    intro: Text("Full-stack Grapheme site with file-based routing, dynamic loaders, typed server actions, SPA navigation, and slim MIR hydration.")
+    counter_row: Row(gap: 12) {
+      inc_btn: Button(label: "Count: {$clicks}") { on click: Increment }
+    }
+    links: Column(gap: 8) {
+      links_title: Text("Routes") {
+        style { weight: semibold }
+      }
+      post_one: Link(label: "Dynamic route + server actions: /posts/hello-grapheme", href: "/posts/hello-grapheme")
+      static_file: Link(label: "Static asset: /hello.txt", href: "/hello.txt")
+      not_found: Link(label: "Custom 404 route: /missing", href: "/missing")
+    }
+  }
+}
+
+glyph HomePage on HomeState {
+  expose Increment
+  HomeView
+}

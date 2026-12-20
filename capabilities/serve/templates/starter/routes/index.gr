@@ -1,0 +1,32 @@
+// Starter home route (`/`) rendered via SSR and hydrated with the slim MIR runtime.
+state HomeState {
+  clicks: Int = 0
+}
+
+mutation Increment on HomeState {
+  apply { clicks: $clicks + 1 }
+}
+
+view HomeView on HomeState {
+  Column(gap: 16) {
+    style {
+      padding: 32
+      max: { width: 720 }
+    }
+    heading: Text("{{project_name}}") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    intro: Text("Built with Grapheme and served by the externally mounted `serve` capability.")
+    actions: Row(gap: 12) {
+      inc_btn: Button(label: "Count: {$clicks}") { on click: Increment }
+    }
+  }
+}
+
+glyph HomePage on HomeState {
+  expose Increment
+  HomeView
+}

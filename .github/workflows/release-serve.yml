@@ -1,0 +1,65 @@
+name: Release serve capability
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach assets to (optional when dry-run)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  pack-serve:
+    name: Build & pack grapheme-serve bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1,wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install matching wasm-bindgen-cli
+        run: |
+          version="$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)"
+          curl -sL "https://github.com/rustwasm/wasm-bindgen/releases/download/${version}/wasm-bindgen-${version}-x86_64-unknown-linux-musl.tar.gz" | tar -xz
+          sudo mv "wasm-bindgen-${version}-x86_64-unknown-linux-musl/wasm-bindgen" /usr/local/bin/
+          wasm-bindgen --version
+
+      - name: Verify serve_ssr tests & catalog parity
+        run: cargo test --manifest-path capabilities/serve/ssr/Cargo.toml
+
+      - name: Build self-contained serve capability tarball
+        run: ./capabilities/serve/build.sh --pack --with-full-hydrator
+
+      - name: Upload bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: grapheme-serve-bundle
+          path: |
+            capabilities/serve/dist/grapheme-serve-*.tar.gz
+            capabilities/serve/dist/SHA256SUMS
+
+      - name: Attach bundle to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" capabilities/serve/dist/grapheme-serve-*.tar.gz capabilities/serve/dist/SHA256SUMS --clobber
+          else
+            gh release create "$TAG" capabilities/serve/dist/grapheme-serve-*.tar.gz capabilities/serve/dist/SHA256SUMS --generate-notes
+          fi

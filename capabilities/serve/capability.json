@@ -1,7 +1,9 @@
 {
   "$schema": "grapheme.capability/v1",
   "id": "serve",
-  "version": "0.1.0",
+  "version": "0.6.0",
+  "grapheme_version": ">=0.13.1",
+  "assets_dir": "assets",
   "runtime": {
     "kind": "hybrid",
     "entry_gr": "serve.gr",
@@ -10,11 +12,11 @@
   },
   "cli": {
     "command": "serve",
-    "summary": "Serve a Grapheme site with file-based routing, per-request SSR, and live reload",
+    "summary": "Serve a Grapheme site with file-based routing, per-request SSR, server actions, and slim hydration",
     "entry": "ServeCli"
   },
   "compiler": {
-    "element_catalog": "../../crates/grapheme-ui/catalog/v2.json",
+    "element_catalog": "catalog/v2.json",
     "modules": [
       {
         "module_id": "serve_ssr",
@@ -44,6 +46,8 @@
             "args": [
               { "name": "source", "type": "String", "required": true },
               { "name": "glyph", "type": "String", "required": false },
+              { "name": "store", "type": "String", "required": false },
+              { "name": "state", "type": "Object", "required": false },
               { "name": "loader", "type": "String", "required": false },
               { "name": "loader_args", "type": "Object", "required": false },
               { "name": "meta", "type": "Object", "required": false },
@@ -83,37 +87,15 @@
       },
       {
         "module_id": "serve",
-        "backing": "host",
+        "backing": "client",
         "ops": [
-          {
-            "op": "redirect",
-            "effect": "control",
-            "args": [
-              { "name": "to", "type": "String", "required": true },
-              { "name": "status", "type": "Int", "required": false }
-            ]
-          },
-          {
-            "op": "status",
-            "effect": "control",
-            "args": [
-              { "name": "code", "type": "Int", "required": true }
-            ]
-          },
-          {
-            "op": "set_header",
-            "effect": "control",
-            "args": [
-              { "name": "name", "type": "String", "required": true },
-              { "name": "value", "type": "String", "required": true }
-            ]
-          },
           {
             "op": "action",
             "effect": "network",
             "args": [
               { "name": "name", "type": "String", "required": true },
-              { "name": "payload", "type": "Object", "required": false }
+              { "name": "payload", "type": "Object", "required": false },
+              { "name": "route", "type": "String", "required": false }
             ]
           }
         ]
@@ -123,10 +105,11 @@
         "backing": "client",
         "ops": [
           {
-            "op": "compile_and_run",
+            "op": "run_grapheme",
             "effect": "pure",
             "args": [
-              { "name": "source", "type": "String", "required": true }
+              { "name": "source", "type": "String", "required": true },
+              { "name": "args", "type": "Any", "required": false }
             ]
           },
           {
@@ -148,6 +131,30 @@
             "args": [
               { "name": "text", "type": "String", "required": true }
             ]
+          },
+          {
+            "op": "encode_share",
+            "effect": "pure",
+            "args": [
+              { "name": "source", "type": "String", "required": true },
+              { "name": "args", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "decode_share",
+            "effect": "pure",
+            "args": [
+              { "name": "code", "type": "String", "required": false },
+              { "name": "hash", "type": "String", "required": false }
+            ]
+          },
+          {
+            "op": "share_playground",
+            "effect": "io",
+            "args": [
+              { "name": "source", "type": "String", "required": true },
+              { "name": "args", "type": "String", "required": false }
+            ]
           }
         ]
       }
@@ -160,5 +167,17 @@
       "fs.watch",
       "compiler.compile"
     ]
-  }
+  },
+  "templates": [
+    {
+      "id": "starter",
+      "summary": "Minimal Grapheme site with file-based routing and slim MIR hydration",
+      "dir": "templates/starter"
+    },
+    {
+      "id": "fullstack",
+      "summary": "Full-stack Grapheme site with dynamic [slug] loader, typed server actions, and policy refusal demo",
+      "dir": "templates/fullstack"
+    }
+  ]
 }

@@ -1,10 +1,11 @@
-// Grapheme `serve` external capability orchestrator (v0).
+// Grapheme `serve` external capability orchestrator.
 //
 // Runs inside the host's policy-gated capability mount:
 // - `net.http_serve` binds only addresses allowed by `net.listen:*`
-// - `fs.*` reads/lists only paths allowed by `fs.read:*`
-// - `compiler.eval_store` compiles routes and runs optional `Load` under `compiler.compile`
-// - `serve_ssr.*` runs in sandboxed `serve_ssr.wasm` (WASI/WASIX, no sockets/FS)
+// - `fs.*` reads/lists only paths allowed by `fs.read:*` (plus `package:` assets inside the capability bundle)
+// - `compiler.eval_store` compiles routes (cached by mtime) and runs optional `Load` once under `compiler.compile`
+// - `compiler.invoke_action` enforces glyph `expose` + `PolicyGuard` for typed server actions
+// - `serve_ssr.*` runs in sandboxed `serve_ssr.wasm` (WASI/WASIX, no sockets/FS/compiler)
 
 query ServeCli($context: Any) {
   serve_ssr.parse_cli(context: $context)
@@ -18,7 +19,8 @@ query ServeCli($context: Any) {
 }
 
 query HandleRequest($request: Any, $context: Any) {
-  fs.list_dir(path: ".", recursive: true)
+  serve_ssr.parse_cli(context: $context)
+  |> fs.list_dir(path: ".", paths: $state.scan_dirs, recursive: true)
   |> serve_ssr.resolve_plan(
     request: $request,
     context: $context,
@@ -52,7 +54,8 @@ iterator ServeAction on Any {
     action: $state.action,
     payload: $state.payload,
     loader: $state.loader,
-    loader_args: $state.loader_args
+    loader_args: $state.loader_args,
+    client_state: $state.client_state
   )
   |> serve_ssr.json_response(
     status: $state.status,
@@ -82,6 +85,8 @@ iterator RenderRouteOk on Any {
   serve_ssr.render_page(
     source: $state.source,
     glyph: $state.glyph,
+    store: $state.store,
+    state: $state.state,
     loader: $state.loader,
     loader_args: $state.loader_args,
     status: $state.pass.status,
