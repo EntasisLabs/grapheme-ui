@@ -41,6 +41,7 @@
 #![deny(missing_docs)]
 
 mod bridge;
+pub mod browser;
 mod catalog;
 mod content;
 #[cfg(feature = "desktop")]

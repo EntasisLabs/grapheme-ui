@@ -33,12 +33,15 @@ HTML has the full key set. Native degrades where rndr 0.9 has no matching widget
 - Interaction states still restyle button paint on native. A `hover` that only changes layout is CSS. The button face still follows `hover`, `pressed`, `focused`, and `disabled`.
 - Breakpoints and viewport lengths (`vw`, `vh`) follow `Viewport`. A headless world with no viewport resource is 800×600, so `below(900)` applies and `below(760)` does not until something sets the viewport.
 
-## 3. The live hero does not run
+## 3. Browser effects, live runs, playground, and docs (Phase 3)
 
-`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*`. `scripts/site-build.sh` embeds `examples/site/landing.gr` and ships `hydrate-web` in `$OUT/pkg/` so the mobile `Menu` / `Close` button runs `ToggleMenu` in the browser (with a `<noscript>` fallback when scripts are disabled). `grapheme-ui html` itself still writes a standalone static document with `data-gr-hydrate="pending"`.
+`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and register the `browser` host capability module (`browser.run_grapheme`, `browser.location`, `browser.replace_url`, `browser.copy_text`, `browser.share_playground`, `browser.encode_share`, `browser.decode_share`) with no new Grapheme syntax. On attach, `hydrate-web` invokes `task Init` when declared.
 
-The live hero compiles `release.gr`, streams the step list, and shows an artifact id. The view prints the recorded final state in a `whitespace: pre` block. It does not execute that program.
+- **Live hero and refusal (`examples/site/landing.gr`):** Both `release.gr` and `needs-http.gr` compile and execute in-tab against the Wasm-safe stdlib profile (`core`, `json`, `csv`, `yaml`, `html`), displaying the live step trace, elapsed time, `gph-…` artifact id, final state / refusal diagnostic, and working `run again` buttons (with SSR initial content and `<noscript>` fallback).
+- **Playground (`examples/site/playground.gr`):** Uses the `CodeEditor` catalog element (HTML syntax-highlighted overlay + `<textarea>` with live `input`, `Tab`, `Cmd/Ctrl+Enter`, scroll sync, and native `TextField` fallback) with all 8 production snippets, collapsible `args` JSON editor, `State` / `Trace` / `Raw` tabs, `?example=` loading, and `#code=` share links.
+- **Docs and static assets (`examples/site/docs.gr`, `examples/site/not_found.gr`, `scripts/site-build.sh`):** Renders `/`, `/playground/`, `/docs/` redirect, all 17 `DOC_NAV` routes (with GFM tables, blockquotes, horizontal rules, repo-relative link rewriting, desktop sticky sidebar, mobile `≤ 860px` `Contents` drawer, pager, and GitHub edit link), `/404.html`, `CNAME`, `.nojekyll`, `favicon.svg`, `og.png`, `robots.txt`, `sitemap.xml`, and one shared `/pkg/hydrate_web.*` bundle.
 
-## What did carry
+## What carried
 
-Section order, paper and ink (now theme tokens, with a dark override), the instrument panels, the recorded final state and the refusal, and the footer grid. Consts, the theme, named styles, `LinkList`, `PageSection`, sticky nav, wrapping rows, and the three breakpoints are in the source. The build script passes the title, description, canonical URL, language, Open Graph tags, and the IBM Plex `<link>` elements.
+All production routes, visual tokens (light and dark), responsive breakpoints, semantic landmarks, live Wasm execution, playground editor and share links, docs navigation, Open Graph / Twitter metadata, and IBM Plex font loading are built directly from `.gr` sources by `scripts/site-build.sh`.
+

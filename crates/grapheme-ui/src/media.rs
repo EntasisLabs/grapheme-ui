@@ -16,10 +16,34 @@ pub(crate) struct Href {
 }
 
 /// `Link` href. Relative paths are refused; rndr opens only the allowlist.
+#[cfg(test)]
 pub(crate) fn link_href(raw: &str) -> Result<Href, String> {
     check_url(raw)
         .map(href_from_checked)
         .map_err(|err| err.to_string())
+}
+
+/// HTML `Link` href. Accepts the `http` / `https` / `mailto` allowlist plus
+/// same-site root-relative paths (`/…`) and fragments (`#…`).
+///
+/// Refused schemes (`javascript:`, `data:`, `file:`) and protocol-relative
+/// `//host` URLs still fail with an error.
+pub(crate) fn html_link_href(raw: &str) -> Result<Href, String> {
+    let trimmed = raw.trim();
+    match check_url(trimmed) {
+        Ok(url) => Ok(href_from_checked(url)),
+        Err(OpenUrlError::UnsupportedScheme(scheme)) => {
+            Err(OpenUrlError::UnsupportedScheme(scheme).to_string())
+        }
+        Err(err) => {
+            if (trimmed.starts_with('/') || trimmed.starts_with('#'))
+                && let Some(href) = relative_href(trimmed)
+            {
+                return Ok(href);
+            }
+            Err(err.to_string())
+        }
+    }
 }
 
 /// Markdown destination. The allowlist, plus a relative path or fragment.
@@ -160,6 +184,20 @@ mod tests {
         assert!(link_href("javascript:alert(1)").is_err());
         assert!(link_href("/docs").is_err());
         assert!(link_href("").is_err());
+    }
+
+    #[test]
+    fn html_links_allow_root_relative_and_fragments() {
+        let docs = html_link_href("/docs/quickstart").unwrap();
+        assert_eq!(docs.url, "/docs/quickstart");
+        assert!(!docs.external);
+        let frag = html_link_href("#install").unwrap();
+        assert_eq!(frag.url, "#install");
+        assert!(!frag.external);
+        assert!(html_link_href("javascript:alert(1)").is_err());
+        assert!(html_link_href("data:text/html,hi").is_err());
+        assert!(html_link_href("//evil.example/a").is_err());
+        assert!(html_link_href("").is_err());
     }
 
     #[test]

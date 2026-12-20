@@ -134,10 +134,11 @@ fn landing_page_renders_the_production_sections() {
         "responsive visible emits display: none"
     );
     assert!(html.contains(" gr-ext\""), "off-site links carry the arrow");
+    let docs_pos = html
+        .find("href=\"/docs")
+        .expect("internal docs link uses root-relative path");
     assert!(
-        !html[html.find("href=\"https://grapheme-lang.org/docs").unwrap()
-            ..html.find("href=\"https://grapheme-lang.org/docs").unwrap() + 180]
-            .contains("gr-ext"),
+        !html[docs_pos.saturating_sub(120)..(docs_pos + 80).min(html.len())].contains("gr-ext"),
         "a same-site link is not marked external"
     );
     assert!(
@@ -252,6 +253,71 @@ fn landing_page_hydrates_mobile_menu_toggle() {
         !dom.keys().iter().any(|key| key.ends_with("/drawer")),
         "clicking Close removes mobile drawer"
     );
+}
+
+#[test]
+fn landing_page_runs_live_hero_and_refusal() {
+    use grapheme_ui::html::{HtmlDom, HtmlSession, RenderOptions};
+
+    let source = std::fs::read_to_string(landing()).expect("read landing.gr");
+    let page = render_path(&landing(), Some("LandingApp"), &meta()).expect("landing.gr renders");
+    let mut dom = HtmlDom::parse(&page.html).expect("parse");
+    let mut session = HtmlSession::open_with(
+        &source,
+        Some(&landing()),
+        Some("LandingApp"),
+        &RenderOptions::new(meta()),
+    )
+    .expect("session");
+
+    assert!(
+        !dom.keys().iter().any(|key| key.ends_with("/artifact")),
+        "static SSR has no live artifact ID before Init runs"
+    );
+
+    let init_patches = session
+        .invoke_if_present("Init", None)
+        .expect("Init runs both live examples");
+    assert!(
+        !init_patches.is_empty(),
+        "Init should patch live run panels"
+    );
+    dom.apply(&init_patches).expect("apply Init patches");
+
+    let artifact_keys: Vec<String> = dom
+        .keys()
+        .into_iter()
+        .filter(|key| key.ends_with("/artifact"))
+        .collect();
+    assert_eq!(
+        artifact_keys.len(),
+        2,
+        "both hero and refusal panels should display live artifact IDs: {artifact_keys:?}\npatches={init_patches:?}"
+    );
+    for key in &artifact_keys {
+        let text = dom.text(key).unwrap_or_default();
+        assert!(
+            text.starts_with("artifact gph-"),
+            "expected live gph- artifact id at {key}, got '{text}'"
+        );
+    }
+
+    let hero_meta_key = dom
+        .keys()
+        .into_iter()
+        .find(|key| key.contains("section_release") && key.ends_with("/meta"))
+        .expect("hero meta key");
+    let hero_meta = dom.text(&hero_meta_key).unwrap_or_default();
+    assert!(
+        hero_meta.contains("15 steps") && hero_meta.contains("ms"),
+        "hero meta should include live step count and elapsed ms: '{hero_meta}'"
+    );
+
+    let rerun = dom
+        .event_by_target("click", "RunHero")
+        .expect("hero run again button binds RunHero");
+    let patches = session.dispatch(&rerun).expect("rerun hero");
+    dom.apply(&patches).expect("apply rerun patches");
 }
 
 #[test]

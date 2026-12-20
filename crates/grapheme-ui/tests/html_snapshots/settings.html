@@ -273,17 +273,52 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
 .gr-markdown {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 12px;
   max-width: 100%;
 }
 .gr-markdown h1, .gr-markdown h2, .gr-markdown h3, .gr-markdown h4, .gr-markdown h5, .gr-markdown h6,
-.gr-markdown p, .gr-markdown ul, .gr-markdown ol {
+.gr-markdown p, .gr-markdown ul, .gr-markdown ol, .gr-markdown blockquote {
   margin: 0;
-  max-width: 65ch;
+  max-width: 68ch;
+}
+.gr-markdown h2 { margin-top: 1.5rem; font-size: 1.3rem; line-height: 1.3; letter-spacing: -0.015em; }
+.gr-markdown h3 { margin-top: 1.15rem; font-size: 1.05rem; line-height: 1.35; }
+.gr-markdown ul, .gr-markdown ol { padding-left: 1.25rem; }
+.gr-markdown li { margin: 0.25rem 0; }
+.gr-markdown blockquote {
+  padding: 0.25rem 0 0.25rem 1rem;
+  border-left: 3px solid var(--gr-accent);
+  color: var(--gr-text-secondary);
+}
+.gr-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--gr-border);
+  width: 100%;
+  margin: 0.75rem 0;
+}
+.gr-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.gr-markdown table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.92rem;
+}
+.gr-markdown th, .gr-markdown td {
+  border: 1px solid var(--gr-border);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+}
+.gr-markdown th {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--gr-accent) 8%, transparent);
 }
 .gr-markdown a { color: var(--gr-link); }
-.gr-markdown code, .gr-codeblock code {
+.gr-markdown code, .gr-codeblock code, .gr-codeeditor code {
   font-family: var(--gr-font-code);
 }
 .gr-markdown :not(pre) > code {
@@ -322,7 +357,78 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
   color: var(--gr-code-text);
 }
 .gr-codeblock pre { background: transparent; }
-.gr-markdown pre { background: var(--gr-code-block); }
+.gr-markdown pre {
+  background: var(--gr-code-block);
+  padding: 0.9rem 1.05rem;
+  border-radius: 6px;
+}
+.gr-codeeditor {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  min-height: 120px;
+  overflow: hidden;
+  background: var(--gr-surface);
+  color: var(--gr-text);
+}
+.gr-editor-hl, .gr-editor-input {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 18px;
+  border: 0;
+  font-family: var(--gr-font-code);
+  font-size: 13.5px;
+  line-height: 1.65;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: auto;
+  box-sizing: border-box;
+}
+.gr-editor-hl {
+  pointer-events: none;
+  background: transparent;
+  color: inherit;
+}
+.gr-editor-hl code {
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+.gr-editor-input {
+  background: transparent;
+  color: transparent;
+  caret-color: var(--gr-text);
+  resize: none;
+  outline: none;
+}
+.gr-editor-input::placeholder {
+  color: var(--gr-text-secondary);
+  opacity: 0.75;
+}
+.gr-editor-input::selection {
+  background: color-mix(in srgb, var(--gr-accent) 25%, transparent);
+}
+.gr-editor-hl .gr-tok-keyword { color: #2f6f4a; font-weight: 500; }
+.gr-editor-hl .gr-tok-type { color: #6a4f2b; }
+.gr-editor-hl .gr-tok-function { color: #1f3528; font-weight: 600; }
+.gr-editor-hl .gr-tok-string { color: #8a4b2a; }
+.gr-editor-hl .gr-tok-number { color: #8a4b2a; }
+.gr-editor-hl .gr-tok-comment { color: #7a877c; font-style: italic; }
+.gr-editor-hl .gr-tok-meta { color: #7a5a1e; }
+.gr-editor-hl .gr-tok-deleted { color: #9c3d20; }
+@media (prefers-color-scheme: dark) {
+  .gr-editor-hl .gr-tok-keyword { color: var(--gr-code-keyword); }
+  .gr-editor-hl .gr-tok-type { color: var(--gr-code-type); }
+  .gr-editor-hl .gr-tok-function { color: var(--gr-code-function); }
+  .gr-editor-hl .gr-tok-string { color: var(--gr-code-string); }
+  .gr-editor-hl .gr-tok-number { color: var(--gr-code-number); }
+  .gr-editor-hl .gr-tok-comment { color: var(--gr-code-comment); }
+  .gr-editor-hl .gr-tok-meta { color: var(--gr-code-meta); }
+  .gr-editor-hl .gr-tok-deleted { color: var(--gr-code-deleted); }
+}
 /* Wrapped continuations hang 2ch past the line's own indent. */
 .gr-ln {
   display: block;

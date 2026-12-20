@@ -8,8 +8,8 @@
 //! `Markdown` writes tags it escaped itself through
 //! [`super::ElementCx::write_unescaped`].
 
-use super::format::{format_num, px};
-use super::paint::{highlight_json_html, highlight_lines, open_code};
+use super::format::{escape_attr, escape_text, format_num, px};
+use super::paint::{highlight_html, highlight_json_html, highlight_lines, open_code};
 use super::{ElementCx, HtmlError};
 use crate::media::{self, ImageLoc};
 
@@ -39,6 +39,7 @@ pub(crate) const STANDARD: &[(&str, super::ElementEmit)] = &[
     ("Grid", emit_grid),
     ("Markdown", emit_markdown),
     ("CodeBlock", emit_code_block),
+    ("CodeEditor", emit_code_editor),
     ("Image", emit_image),
 ];
 
@@ -461,7 +462,7 @@ fn emit_scroll(cx: &mut ElementCx) -> Result<(), HtmlError> {
 fn emit_link(cx: &mut ElementCx) -> Result<(), HtmlError> {
     let label = cx.prop_text("label").unwrap_or_default();
     let href = owned_prop(cx, "href").unwrap_or_default();
-    match media::link_href(&href) {
+    match media::html_link_href(&href) {
         Ok(href) => {
             cx.attr("href", &href.url);
             if href.external {
@@ -540,6 +541,56 @@ fn emit_code_block(cx: &mut ElementCx) -> Result<(), HtmlError> {
     block.push_str(&highlight_lines(&code, language));
     block.push_str("</code></pre>");
     cx.write_unescaped(&block)?;
+    cx.close()
+}
+
+fn emit_code_editor(cx: &mut ElementCx) -> Result<(), HtmlError> {
+    let value = cx.prop_text("value").unwrap_or_default();
+    let language = owned_prop(cx, "language").unwrap_or_default();
+    let language = language.trim();
+    let placeholder = owned_prop(cx, "placeholder").unwrap_or_default();
+    let label = owned_prop(cx, "label").unwrap_or_default();
+    if !language.is_empty() {
+        cx.data("language", language);
+    }
+    let hl_key = format!("{}#hl", cx.key());
+    cx.open("div")?;
+
+    let mut hl = String::from("\n<pre class=\"gr-editor-hl\" aria-hidden=\"true\" data-gr-key=\"");
+    hl.push_str(&escape_attr(&hl_key));
+    hl.push_str("\">");
+    hl.push_str(&open_code(language));
+    let colored = highlight_html(&value, language);
+    hl.push_str(&colored);
+    if value.is_empty() || value.ends_with('\n') {
+        hl.push(' ');
+    }
+    hl.push_str("</code></pre>");
+    cx.write_unescaped(&hl)?;
+
+    let mut ta = String::from(
+        "\n<textarea class=\"gr-editor-input\" data-gr-control=\"input\" spellcheck=\"false\" autocomplete=\"off\" autocapitalize=\"off\"",
+    );
+    let aria = if !label.trim().is_empty() {
+        label.trim()
+    } else if !placeholder.trim().is_empty() {
+        placeholder.trim()
+    } else {
+        "Code editor"
+    };
+    ta.push_str(" aria-label=\"");
+    ta.push_str(&escape_attr(aria));
+    ta.push('"');
+    if !placeholder.is_empty() {
+        ta.push_str(" placeholder=\"");
+        ta.push_str(&escape_attr(&placeholder));
+        ta.push('"');
+    }
+    ta.push('>');
+    ta.push_str(&escape_text(&value));
+    ta.push_str("</textarea>");
+    cx.write_unescaped(&ta)?;
+
     cx.close()
 }
 
