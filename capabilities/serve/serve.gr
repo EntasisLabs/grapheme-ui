@@ -1,0 +1,95 @@
+// Grapheme `serve` external capability orchestrator (v0).
+//
+// Runs inside the host's policy-gated capability mount:
+// - `net.http_serve` binds only addresses allowed by `net.listen:*`
+// - `fs.*` reads/lists only paths allowed by `fs.read:*`
+// - `compiler.eval_store` compiles routes and runs optional `Load` under `compiler.compile`
+// - `serve_ssr.*` runs in sandboxed `serve_ssr.wasm` (WASI/WASIX, no sockets/FS)
+
+query ServeCli($context: Any) {
+  serve_ssr.parse_cli(context: $context)
+  |> net.http_serve(
+    bind: $state.bind,
+    handler: "HandleRequest",
+    hmr_path: $state.hmr_path,
+    watch_paths: $state.watch_paths,
+    max_requests: $state.max_requests
+  )
+}
+
+query HandleRequest($request: Any, $context: Any) {
+  fs.list_dir(path: ".", recursive: true)
+  |> serve_ssr.resolve_plan(
+    request: $request,
+    context: $context,
+    entries: $state.entries
+  )
+  |> DispatchPlan
+}
+
+iterator DispatchPlan on Any {
+  match $state.kind {
+    case static => ServeStatic
+    case route => ServeRoute
+    case error => ServeError
+    default => ServeNotFound
+  }
+}
+
+iterator ServeStatic on Any {
+  fs.read_base64(path: $state.file_path)
+  |> serve_ssr.static_response(
+    path: $state.path,
+    content_base64: $state.content_base64
+  )
+}
+
+iterator ServeRoute on Any {
+  compiler.eval_store(
+    path: $state.route_path,
+    loader: $state.loader,
+    loader_args: $state.loader_args,
+    pass: $state
+  )
+  |> if $state.ok == true then RenderRouteOk else RenderRouteError
+}
+
+iterator RenderRouteOk on Any {
+  serve_ssr.render_page(
+    source: $state.source,
+    glyph: $state.glyph,
+    loader: $state.loader,
+    loader_args: $state.loader_args,
+    status: $state.pass.status,
+    hydrate_pkg: $state.pass.hydrate_pkg,
+    hmr_path: $state.pass.hmr_path,
+    meta: $state.pass.meta
+  )
+}
+
+iterator RenderRouteError on Any {
+  serve_ssr.render_error(
+    status: 500,
+    title: "Route Compile / Loader Error",
+    message: $state.diagnostic,
+    hmr_path: $state.pass.hmr_path
+  )
+}
+
+iterator ServeError on Any {
+  serve_ssr.render_error(
+    status: $state.status,
+    title: $state.title,
+    message: $state.message,
+    hmr_path: $state.hmr_path
+  )
+}
+
+iterator ServeNotFound on Any {
+  serve_ssr.render_error(
+    status: 404,
+    title: $state.title,
+    message: $state.message,
+    hmr_path: $state.hmr_path
+  )
+}

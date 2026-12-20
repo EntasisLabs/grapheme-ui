@@ -6,3 +6,5 @@ examples/web/pkg/
 examples/hydrate/pkg/
 examples/hydrate/node_modules/
 site-out/
+capabilities/serve/serve_ssr.wasm
+examples/serve-demo/public/pkg/

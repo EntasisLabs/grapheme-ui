@@ -1,0 +1,29 @@
+// Custom 404 route for unmatched URLs.
+state NotFoundState {
+  requested_path: String = ""
+}
+
+mutation Load($path: String) on NotFoundState {
+  apply { requested_path: $path }
+}
+
+view NotFoundView on NotFoundState {
+  Column(gap: 12) {
+    style {
+      padding: 32
+      max: { width: 720 }
+    }
+    title: Text("404 — Page Not Found") {
+      style {
+        size: 26
+        weight: bold
+      }
+    }
+    detail: Text("No Grapheme route matched {$requested_path}.")
+    home: Link(label: "Return home", href: "/")
+  }
+}
+
+glyph NotFoundPage on NotFoundState {
+  NotFoundView
+}

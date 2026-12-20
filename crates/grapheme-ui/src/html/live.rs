@@ -121,6 +121,23 @@ impl HtmlSession {
         &self.snapshot.actions
     }
 
+    /// Render the session's current tree as a complete HTML document.
+    ///
+    /// Useful for server-side rendering after invoking a loader mutation or task.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HtmlError::Render`] when `meta` contains rejected head links or colors.
+    pub fn render_document(&self, meta: &super::PageMeta) -> Result<super::HtmlPage, HtmlError> {
+        let html =
+            super::document::document(meta, Some(&self.snapshot.glyph), &self.body, &self.rules)?;
+        Ok(super::HtmlPage {
+            html,
+            warnings: Vec::new(),
+            glyph: Some(self.snapshot.glyph.clone()),
+        })
+    }
+
     /// Patches that make `dom` match this session.
     ///
     /// A page rendered from the same program and catalog produces an empty

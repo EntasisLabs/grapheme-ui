@@ -1,0 +1,41 @@
+// Home route (`/`) for the `grapheme serve` v0 demo.
+state HomeState {
+  clicks: Int = 0
+}
+
+mutation Increment on HomeState {
+  apply { clicks: $clicks + 1 }
+}
+
+view HomeView on HomeState {
+  Column(gap: 16) {
+    style {
+      padding: 32
+      max: { width: 720 }
+    }
+    heading: Text("Grapheme Serve v0") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    intro: Text("File-based routing, per-request SSR via serve_ssr.wasm, and live reload — mounted externally without bloating grapheme core.")
+    counter_row: Row(gap: 12) {
+      inc_btn: Button(label: "Count: {$clicks}") { on click: Increment }
+    }
+    links: Column(gap: 8) {
+      links_title: Text("Dynamic & Static Routes") {
+        style { weight: semibold }
+      }
+      post_one: Link(label: "Post: hello-grapheme", href: "/posts/hello-grapheme")
+      post_two: Link(label: "Post: capability-mounts", href: "/posts/capability-mounts")
+      static_file: Link(label: "Static asset: /hello.txt", href: "/hello.txt")
+      not_found: Link(label: "Custom 404 route: /missing-page", href: "/missing-page")
+    }
+  }
+}
+
+glyph HomePage on HomeState {
+  expose Increment
+  HomeView
+}

@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 grapheme-ui = { workspace = true }
+serde_json = { workspace = true }
 
 # DOM glue. Host tests leave this off, so they do not link a browser.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

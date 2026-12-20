@@ -9,6 +9,7 @@ members = [
     "examples/guest-panel",
     "examples/web",
     "examples/hydrate",
+    "capabilities/serve/ssr",
 ]
 
 [workspace.package]

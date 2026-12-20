@@ -1,0 +1,38 @@
+// Dynamic route (`/posts/:slug`) demonstrating server `Load` + hydrated client state.
+state PostState {
+  current_slug: String = "untitled"
+  likes: Int = 0
+}
+
+mutation Load($slug: String) on PostState {
+  apply { current_slug: $slug }
+}
+
+mutation Like on PostState {
+  apply { likes: $likes + 1 }
+}
+
+view PostView on PostState {
+  Column(gap: 16) {
+    style {
+      padding: 32
+      max: { width: 720 }
+    }
+    back: Link(label: "← Back to home", href: "/")
+    title: Text("Post: {$current_slug}") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    subtitle: Text("Loaded dynamically from route parameter [slug] on the server and hydrated in the browser.")
+    actions: Row(gap: 12) {
+      like_btn: Button(label: "Likes: {$likes}") { on click: Like }
+    }
+  }
+}
+
+glyph PostPage on PostState {
+  expose Like
+  PostView
+}

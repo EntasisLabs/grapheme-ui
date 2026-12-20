@@ -112,6 +112,11 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
     let effects: Arc<dyn BrowserEffects> = Arc::new(WebBrowserEffects);
     let mut session = HtmlSession::open_with_effects(&source, None, glyph, &options, effects)
         .map_err(html_err)?;
+    if let Some((loader_name, loader_args)) = embedded_loader(document) {
+        let _ = session
+            .invoke_if_present(&loader_name, loader_args)
+            .map_err(html_err)?;
+    }
     let init_patches = session.invoke_if_present("Init", None).map_err(html_err)?;
     LIVE.with(|slot| {
         *slot.borrow_mut() = Some(Live {
@@ -677,4 +682,18 @@ fn html_err(err: grapheme_ui::html::HtmlError) -> JsValue {
 
 fn js_err(message: impl Into<String>) -> JsValue {
     JsValue::from_str(&message.into())
+}
+
+fn embedded_loader(document: &Document) -> Option<(String, Option<serde_json::Value>)> {
+    let el = document.query_selector("#gr-load").ok().flatten()?;
+    let raw = el.text_content()?;
+    let parsed: serde_json::Value = serde_json::from_str(raw.trim()).ok()?;
+    let loader = parsed
+        .get("loader")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?
+        .to_string();
+    let args = parsed.get("args").cloned().filter(|v| !v.is_null());
+    Some((loader, args))
 }

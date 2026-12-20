@@ -39,7 +39,7 @@ impl PaintThen {
 /// Returns `false` when there is no window, so the caller runs `body` itself.
 /// A callback registered with `requestAnimationFrame` during a frame runs on
 /// the next frame, which is after this frame's paint.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub(crate) fn after_next_paint(body: impl FnOnce() + 'static) -> bool {
     use wasm_bindgen::JsCast;
 
@@ -56,6 +56,11 @@ pub(crate) fn after_next_paint(body: impl FnOnce() + 'static) -> bool {
     // `Closure::once` drops itself after the browser calls it.
     closure.forget();
     true
+}
+
+#[cfg(all(target_arch = "wasm32", not(target_os = "unknown")))]
+pub(crate) fn after_next_paint(_body: impl FnOnce() + 'static) -> bool {
+    false
 }
 
 #[cfg(test)]
