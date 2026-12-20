@@ -14,40 +14,124 @@
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "compiler")]
 use grapheme_artifact::ExecutionOutcome;
 use grapheme_runtime::{
     CapabilityCall, CapabilityHost, EffectKind, ExportedOp, HostCallError, ModuleAbi,
     ModuleManifest, ModuleRegistry, ResourceLimits,
 };
+#[cfg(feature = "compiler")]
 use grapheme_sdk::{GraphemeEngine, GraphemeSdkError};
-use serde_json::{Map, Value as JsonValue, json};
+#[cfg(feature = "compiler")]
+use serde_json::Map;
+use serde_json::{Value as JsonValue, json};
+#[cfg(feature = "compiler")]
 use web_time::Instant;
+
+fn resolve_module(call: &CapabilityCall) -> String {
+    call.module
+        .as_deref()
+        .map(str::to_ascii_lowercase)
+        .or_else(|| {
+            call.capability
+                .split('.')
+                .next()
+                .map(str::to_ascii_lowercase)
+        })
+        .unwrap_or_default()
+}
+
+/// Capability host used by [`crate::html::HtmlSession`]: dispatches `browser.*`
+/// and `serve.action` via [`BrowserEffects`], and when the `compiler` feature
+/// is enabled falls back to the Wasm stdlib (`core`, `json`, `csv`, `yaml`, `html`).
+#[cfg(feature = "html")]
+pub(crate) struct HtmlCapabilityHost {
+    pub(crate) effects: Arc<dyn BrowserEffects>,
+}
+
+#[cfg(feature = "html")]
+impl CapabilityHost for HtmlCapabilityHost {
+    fn call(&mut self, call: &CapabilityCall) -> Result<JsonValue, HostCallError> {
+        if let Some(res) = dispatch_browser_call(self.effects.as_ref(), call) {
+            return res;
+        }
+        let module = resolve_module(call);
+        #[cfg(feature = "compiler")]
+        if let Some(out) = grapheme_stdlib::registry::dispatch(&module, &call.op, &call.args) {
+            return Ok(out);
+        }
+        #[cfg(not(feature = "compiler"))]
+        if module == "core"
+            && let Some(out) = dispatch_slim_core(&call.op, &call.args)
+        {
+            return Ok(out);
+        }
+        Err(HostCallError::Fatal(format!(
+            "capability '{module}.{}' is not available in this browser runtime",
+            call.op
+        )))
+    }
+}
+
+#[cfg(all(feature = "html", not(feature = "compiler")))]
+fn dispatch_slim_core(op: &str, args: &JsonValue) -> Option<JsonValue> {
+    match op {
+        "set_fields" => {
+            let fields = args
+                .get("fields")
+                .and_then(JsonValue::as_object)
+                .cloned()
+                .unwrap_or_default();
+            let mut input = args
+                .get("input")
+                .and_then(JsonValue::as_object)
+                .cloned()
+                .or_else(|| args.get("__input").and_then(JsonValue::as_object).cloned())
+                .unwrap_or_default();
+            for (key, value) in fields {
+                input.insert(key, value);
+            }
+            Some(JsonValue::Object(input))
+        }
+        "value" => Some(args.get("value").cloned().unwrap_or(JsonValue::Null)),
+        "echo" => {
+            let message = args
+                .get("message")
+                .and_then(JsonValue::as_str)
+                .unwrap_or("");
+            Some(json!({ "message": message }))
+        }
+        "tap" => Some(args.get("__input").cloned().unwrap_or(JsonValue::Null)),
+        "merge" => {
+            let mut left = args
+                .get("left")
+                .and_then(JsonValue::as_object)
+                .cloned()
+                .or_else(|| args.get("__input").and_then(JsonValue::as_object).cloned())
+                .unwrap_or_default();
+            if let Some(right) = args.get("right").and_then(JsonValue::as_object) {
+                for (k, v) in right {
+                    left.insert(k.clone(), v.clone());
+                }
+            }
+            Some(JsonValue::Object(left))
+        }
+        _ => None,
+    }
+}
 
 /// Wasm-safe stdlib capability host (`core`, `json`, `csv`, `yaml`, `html`).
 ///
 /// Host-only modules such as `http`, `io`, `sql`, and `tcp` fail closed with
 /// [`HostCallError::Fatal`], matching `grapheme-wasm`.
+#[cfg(feature = "compiler")]
 #[derive(Debug, Default)]
 pub struct WasmStdlibHost;
 
-impl WasmStdlibHost {
-    fn resolve_module(call: &CapabilityCall) -> String {
-        call.module
-            .as_deref()
-            .map(str::to_ascii_lowercase)
-            .or_else(|| {
-                call.capability
-                    .split('.')
-                    .next()
-                    .map(str::to_ascii_lowercase)
-            })
-            .unwrap_or_default()
-    }
-}
-
+#[cfg(feature = "compiler")]
 impl CapabilityHost for WasmStdlibHost {
     fn call(&mut self, call: &CapabilityCall) -> Result<JsonValue, HostCallError> {
-        let module = Self::resolve_module(call);
+        let module = resolve_module(call);
         if let Some(out) = grapheme_stdlib::registry::dispatch(&module, &call.op, &call.args) {
             return Ok(out);
         }
@@ -87,12 +171,41 @@ pub trait BrowserEffects: Send + Sync {
 
     /// Copy `text` to the system clipboard. Returns `true` when dispatched.
     fn copy_text(&self, text: &str) -> bool;
+
+    /// Invoke a typed server action (`POST /_gr/action/<name>`) for `route`.
+    ///
+    /// Returns the structured JSON response from the server (`{ ok, status,
+    /// refused, state, ... }`). Default headless/native implementations fail
+    /// closed with HTTP 403 (`no_server`).
+    fn invoke_server_action(&self, name: &str, route: &str, _payload: &JsonValue) -> JsonValue {
+        json!({
+            "ok": false,
+            "status": 403,
+            "refused": true,
+            "reason": "no_server",
+            "action": name,
+            "route": route,
+            "diagnostic": format!("serve.action('{name}') requires an active Grapheme server"),
+        })
+    }
 }
 
+type ActionHandler = Box<dyn Fn(&str, &str, &JsonValue) -> JsonValue + Send + Sync>;
+
 /// In-memory [`BrowserEffects`] for tests, SSR, and native desktop sessions.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct HeadlessBrowserEffects {
     state: Mutex<HeadlessState>,
+    action_handler: Option<ActionHandler>,
+}
+
+impl std::fmt::Debug for HeadlessBrowserEffects {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeadlessBrowserEffects")
+            .field("state", &self.state)
+            .field("has_action_handler", &self.action_handler.is_some())
+            .finish()
+    }
 }
 
 #[derive(Debug)]
@@ -132,7 +245,17 @@ impl HeadlessBrowserEffects {
                 location,
                 copied: Vec::new(),
             }),
+            action_handler: None,
         }
+    }
+
+    /// Attach a custom server-action handler for headless tests.
+    pub fn with_action_handler<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&str, &str, &JsonValue) -> JsonValue + Send + Sync + 'static,
+    {
+        self.action_handler = Some(Box::new(handler));
+        self
     }
 
     /// Strings passed to [`BrowserEffects::copy_text`], in order.
@@ -183,9 +306,25 @@ impl BrowserEffects for HeadlessBrowserEffects {
             false
         }
     }
+
+    fn invoke_server_action(&self, name: &str, route: &str, payload: &JsonValue) -> JsonValue {
+        if let Some(handler) = &self.action_handler {
+            return handler(name, route, payload);
+        }
+        json!({
+            "ok": false,
+            "status": 403,
+            "refused": true,
+            "reason": "no_server",
+            "action": name,
+            "route": route,
+            "diagnostic": format!("serve.action('{name}') requires an active Grapheme server"),
+        })
+    }
 }
 
-/// Register the `browser` host module on `registry` so tasks can call `browser.*`.
+/// Register the `browser` and `serve` host modules on `registry` so tasks can
+/// call `browser.*` and `serve.action`.
 pub fn register_browser_module(registry: &mut ModuleRegistry) {
     let ops = [
         "run_grapheme",
@@ -218,9 +357,29 @@ pub fn register_browser_module(registry: &mut ModuleRegistry) {
             max_network_calls: 0,
         },
     });
+
+    registry.register_host_module(ModuleManifest {
+        module_id: "serve".to_string(),
+        version: "0.1.0".to_string(),
+        abi: ModuleAbi::MirV1,
+        entrypoint: "serve".to_string(),
+        exported_ops: vec![ExportedOp {
+            op: "action".to_string(),
+            input_schema_ref: None,
+            output_schema_ref: None,
+            effect: EffectKind::Network,
+        }],
+        required_capabilities: Vec::new(),
+        limits: ResourceLimits {
+            max_cpu_ms: 10_000,
+            max_memory_mb: 64,
+            max_io_bytes: 4 * 1024 * 1024,
+            max_network_calls: 16,
+        },
+    });
 }
 
-/// Capability interceptor handling all `browser.*` ops against `effects`.
+/// Capability interceptor handling all `browser.*` and `serve.action` ops against `effects`.
 pub fn dispatch_browser_call(
     effects: &dyn BrowserEffects,
     call: &CapabilityCall,
@@ -235,15 +394,54 @@ pub fn dispatch_browser_call(
                 .next()
                 .map(str::to_ascii_lowercase)
         })?;
+    if module == "serve" {
+        return match call.op.as_str() {
+            "action" => {
+                let name = arg_str(&call.args, "name").unwrap_or("").trim();
+                if name.is_empty() {
+                    return Some(Err(HostCallError::Fatal(
+                        "serve.action requires non-empty 'name'".into(),
+                    )));
+                }
+                let route = arg_str(&call.args, "route")
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        let p = effects.location().pathname;
+                        if p.is_empty() { "/".to_string() } else { p }
+                    });
+                let payload = call
+                    .args
+                    .get("payload")
+                    .cloned()
+                    .filter(|v| !v.is_null())
+                    .unwrap_or_else(|| json!({}));
+                Some(Ok(effects.invoke_server_action(name, &route, &payload)))
+            }
+            other => Some(Err(HostCallError::Fatal(format!(
+                "unknown serve capability op 'serve.{other}'"
+            )))),
+        };
+    }
     if module != "browser" {
         return None;
     }
 
     let result = match call.op.as_str() {
         "run_grapheme" => {
-            let source = arg_str(&call.args, "source").unwrap_or("");
-            let args_val = call.args.get("args");
-            Ok(run_grapheme_value(source, args_val))
+            #[cfg(feature = "compiler")]
+            {
+                let source = arg_str(&call.args, "source").unwrap_or("");
+                let args_val = call.args.get("args");
+                Ok(run_grapheme_value(source, args_val))
+            }
+            #[cfg(not(feature = "compiler"))]
+            {
+                Ok(error_payload(
+                    "NO_COMPILER",
+                    "browser.run_grapheme requires the full hydrate-web bundle (compiler feature)",
+                    0,
+                ))
+            }
         }
         "location" => {
             let loc = effects.location();
@@ -330,11 +528,13 @@ pub fn dispatch_browser_call(
 /// `phase`, `outcome`, `status_label`, `artifact_id`, `elapsed_ms`,
 /// `step_count`, `steps_summary`, `failed_step`, `steps`, `tail_steps`,
 /// `final_state`, `raw_json`, `error_code`, `message`, `lint_warnings`).
+#[cfg(feature = "compiler")]
 pub fn run_grapheme_source(source: &str, args_json: Option<&str>) -> JsonValue {
     let args_val = args_json.map(|s| JsonValue::String(s.to_string()));
     run_grapheme_value(source, args_val.as_ref())
 }
 
+#[cfg(feature = "compiler")]
 fn run_grapheme_value(source: &str, args_val: Option<&JsonValue>) -> JsonValue {
     let started = Instant::now();
     let parsed_args = match args_val {
@@ -387,6 +587,7 @@ fn run_grapheme_value(source: &str, args_val: Option<&JsonValue>) -> JsonValue {
     }
 }
 
+#[cfg(feature = "compiler")]
 fn format_execute_payload(
     payload: grapheme_sdk::ExecuteResultPayload,
     elapsed_ms: u64,
@@ -599,10 +800,12 @@ fn error_payload(code: &str, message: &str, elapsed_ms: u64) -> JsonValue {
     })
 }
 
+#[cfg(feature = "compiler")]
 fn elapsed_ms(started: Instant) -> u64 {
     started.elapsed().as_millis().min(u64::MAX as u128) as u64
 }
 
+#[cfg(feature = "compiler")]
 fn shape_of(value: &JsonValue) -> String {
     match value {
         JsonValue::Null => "null".to_string(),
@@ -815,6 +1018,7 @@ fn b64_val(byte: u8) -> Option<u8> {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "compiler")]
     #[test]
     fn wasm_runner_executes_pure_and_transform_programs() {
         let src = r#"
@@ -856,6 +1060,7 @@ query Yaml {
         );
     }
 
+    #[cfg(feature = "compiler")]
     #[test]
     fn wasm_runner_refuses_http_outside_profile() {
         let src = r#"
@@ -898,5 +1103,49 @@ query NeedsHttp {
         assert_eq!(updated, "https://grapheme-lang.org/playground#code=abc");
         assert!(fx.copy_text(&updated));
         assert_eq!(fx.copied(), vec![updated]);
+    }
+
+    #[test]
+    fn serve_action_dispatches_to_effects_and_fails_closed_headless() {
+        let call = CapabilityCall {
+            capability: "serve.action".to_string(),
+            module: Some("serve".to_string()),
+            op: "action".to_string(),
+            args: json!({
+                "name": "SaveNote",
+                "payload": { "text": "hello" },
+            }),
+            arg_count: 2,
+            step_index: 0,
+        };
+
+        let headless = HeadlessBrowserEffects::with_url("https://example.test/posts/abc");
+        let denied = dispatch_browser_call(&headless, &call)
+            .expect("handled")
+            .expect("json envelope");
+        assert_eq!(denied["ok"], false);
+        assert_eq!(denied["status"], 403);
+        assert_eq!(denied["refused"], true);
+        assert_eq!(denied["reason"], "no_server");
+        assert_eq!(denied["route"], "/posts/abc");
+
+        let wired = HeadlessBrowserEffects::with_url("https://example.test/posts/abc")
+            .with_action_handler(|name, route, payload| {
+                json!({
+                    "ok": true,
+                    "status": 200,
+                    "action": name,
+                    "route": route,
+                    "echo": payload["text"],
+                })
+            });
+        let ok = dispatch_browser_call(&wired, &call)
+            .expect("handled")
+            .expect("json envelope");
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["status"], 200);
+        assert_eq!(ok["action"], "SaveNote");
+        assert_eq!(ok["route"], "/posts/abc");
+        assert_eq!(ok["echo"], "hello");
     }
 }

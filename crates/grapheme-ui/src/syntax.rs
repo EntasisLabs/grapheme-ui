@@ -8,7 +8,9 @@
 
 use std::ops::Range;
 
-use rndr_core::{CodeLanguage, CodePalette, CodeToken, TextSpan, code_spans, code_tokens};
+use rndr_core::{CodeLanguage, CodeToken, code_tokens};
+#[cfg(feature = "compiler")]
+use rndr_core::{CodePalette, TextSpan, code_spans};
 
 /// Keywords with a word boundary in `grapheme.pest` (0.12). Sorted.
 const KEYWORDS: &[&str] = &[
@@ -92,6 +94,7 @@ pub(crate) fn tokens(text: &str, language: &str) -> Vec<(Range<usize>, CodeToken
 }
 
 /// [`tokens`] coloured with `palette`, adjacent runs of one colour merged.
+#[cfg(feature = "compiler")]
 pub(crate) fn spans(text: &str, language: &str, palette: &CodePalette) -> Vec<TextSpan> {
     if is_grapheme(language) {
         paint(grapheme_tokens(text), palette)
@@ -115,6 +118,7 @@ pub(crate) fn token_class(token: CodeToken) -> &'static str {
     }
 }
 
+#[cfg(feature = "compiler")]
 fn paint(tokens: Vec<(Range<usize>, CodeToken)>, palette: &CodePalette) -> Vec<TextSpan> {
     let mut spans: Vec<TextSpan> = Vec::new();
     for (range, token) in tokens {

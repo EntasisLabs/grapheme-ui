@@ -5,18 +5,21 @@
 //! [`DomPatch`] values. The caller applies those patches to the document.
 //! Nothing here opens a window or asks for WebGPU.
 
+#[cfg(feature = "compiler")]
 use std::path::Path;
 use std::sync::Arc;
 
-use grapheme_runtime::{AppSnapshot, ViewAction};
-use grapheme_sdk::GraphemeStoreSession;
+use grapheme_artifact::ArtifactEnvelope;
+use grapheme_runtime::{AppSnapshot, RuntimeError, RuntimeOptions, StoreSession, ViewAction};
 use serde_json::Value as JsonValue;
 
 use super::dom::{DomEvent, DomPatch, HtmlDom, diff_fragments};
 use super::emit;
+use super::session::open_artifact_session;
+#[cfg(feature = "compiler")]
 use super::session::{open_session, open_session_with_effects};
 use super::{HtmlCatalog, HtmlError, RenderOptions};
-use crate::browser::BrowserEffects;
+use crate::browser::{BrowserEffects, HtmlCapabilityHost, headless_effects};
 use crate::theme::ThemeBook;
 
 /// Headless session that keeps a mounted UI glyph and the HTML it last rendered.
@@ -25,7 +28,9 @@ use crate::theme::ThemeBook;
 /// page still matches the mount. [`Self::dispatch`] runs one event and returns
 /// the edits that bring the document in line with the new tree.
 pub struct HtmlSession {
-    session: GraphemeStoreSession,
+    session: StoreSession,
+    runtime_options: RuntimeOptions,
+    effects: Arc<dyn BrowserEffects>,
     snapshot: AppSnapshot,
     catalog: HtmlCatalog,
     themes: ThemeBook,
@@ -35,6 +40,34 @@ pub struct HtmlSession {
 }
 
 impl HtmlSession {
+    /// Mount a pre-compiled [`ArtifactEnvelope`] without invoking the `.gr` compiler.
+    ///
+    /// # Errors
+    ///
+    /// A malformed artifact, an ambiguous glyph, or a rejected `style` block.
+    pub fn open_artifact(
+        artifact: ArtifactEnvelope,
+        glyph: Option<&str>,
+        options: &RenderOptions,
+    ) -> Result<Self, HtmlError> {
+        Self::open_artifact_with_effects(artifact, glyph, options, headless_effects())
+    }
+
+    /// [`Self::open_artifact`] backed by a host [`BrowserEffects`] implementation.
+    ///
+    /// # Errors
+    ///
+    /// A malformed artifact, an ambiguous glyph, or a rejected `style` block.
+    pub fn open_artifact_with_effects(
+        artifact: ArtifactEnvelope,
+        glyph: Option<&str>,
+        options: &RenderOptions,
+        effects: Arc<dyn BrowserEffects>,
+    ) -> Result<Self, HtmlError> {
+        let mounted = open_artifact_session(artifact, glyph, effects).map_err(HtmlError::Load)?;
+        Self::from_mounted(mounted, options)
+    }
+
     /// Compile `source`, mount `glyph`, and render the first fragment.
     ///
     /// `glyph` `None` mounts the program's only UI glyph. `path` is recorded
@@ -43,6 +76,7 @@ impl HtmlSession {
     /// # Errors
     ///
     /// A compile error, an ambiguous glyph, or a rejected `style` block.
+    #[cfg(feature = "compiler")]
     pub fn open(source: &str, path: Option<&Path>, glyph: Option<&str>) -> Result<Self, HtmlError> {
         Self::open_with(source, path, glyph, &RenderOptions::default())
     }
@@ -52,6 +86,7 @@ impl HtmlSession {
     /// # Errors
     ///
     /// A compile error, an ambiguous glyph, or a rejected `style` block.
+    #[cfg(feature = "compiler")]
     pub fn open_with(
         source: &str,
         path: Option<&Path>,
@@ -67,6 +102,7 @@ impl HtmlSession {
     /// # Errors
     ///
     /// A compile error, an ambiguous glyph, or a rejected `style` block.
+    #[cfg(feature = "compiler")]
     pub fn open_with_effects(
         source: &str,
         path: Option<&Path>,
@@ -92,6 +128,8 @@ impl HtmlSession {
         )?;
         Ok(Self {
             session: mounted.session,
+            runtime_options: mounted.runtime_options,
+            effects: mounted.effects,
             snapshot: mounted.snapshot,
             catalog: options.catalog.clone(),
             themes,
@@ -185,8 +223,11 @@ impl HtmlSession {
         name: &str,
         payload: Option<JsonValue>,
     ) -> Result<Vec<DomPatch>, HtmlError> {
+        let mut host = HtmlCapabilityHost {
+            effects: Arc::clone(&self.effects),
+        };
         self.session
-            .invoke(name, payload)
+            .invoke(name, payload, self.runtime_options.clone(), &mut host)
             .map_err(|err| HtmlError::Session(err.to_string()))?;
         self.refresh_patches()
     }
@@ -204,7 +245,13 @@ impl HtmlSession {
         name: &str,
         payload: Option<JsonValue>,
     ) -> Result<Vec<DomPatch>, HtmlError> {
-        match self.session.invoke(name, payload) {
+        let mut host = HtmlCapabilityHost {
+            effects: Arc::clone(&self.effects),
+        };
+        match self
+            .session
+            .invoke(name, payload, self.runtime_options.clone(), &mut host)
+        {
             Ok(_) => self.refresh_patches(),
             Err(err) if is_undeclared_target(&err, name) => Ok(Vec::new()),
             Err(err) => Err(HtmlError::Session(err.to_string())),
@@ -230,7 +277,15 @@ impl HtmlSession {
 
     fn invoke(&mut self, event: &DomEvent) -> Result<(), HtmlError> {
         let id = self.resolve(event)?;
-        match self.session.invoke_action(&id, event.payload.clone()) {
+        let mut host = HtmlCapabilityHost {
+            effects: Arc::clone(&self.effects),
+        };
+        match self.session.invoke_action(
+            &id,
+            event.payload.clone(),
+            self.runtime_options.clone(),
+            &mut host,
+        ) {
             Ok(_) => Ok(()),
             Err(err) if is_stale(&err) => {
                 let fresh = self.binding_id(&event.key, &event.name).ok_or_else(|| {
@@ -240,7 +295,12 @@ impl HtmlSession {
                     ))
                 })?;
                 self.session
-                    .invoke_action(&fresh, event.payload.clone())
+                    .invoke_action(
+                        &fresh,
+                        event.payload.clone(),
+                        self.runtime_options.clone(),
+                        &mut host,
+                    )
                     .map_err(|err| HtmlError::Session(err.to_string()))?;
                 Ok(())
             }
@@ -279,11 +339,11 @@ impl HtmlSession {
     }
 }
 
-fn is_stale(err: &grapheme_sdk::GraphemeSdkError) -> bool {
+fn is_stale(err: &RuntimeError) -> bool {
     err.to_string().contains("stale_action")
 }
 
-fn is_undeclared_target(err: &grapheme_sdk::GraphemeSdkError, name: &str) -> bool {
+fn is_undeclared_target(err: &RuntimeError, name: &str) -> bool {
     err.to_string()
         .contains(&format!("'{name}' is not declared on a state store"))
 }

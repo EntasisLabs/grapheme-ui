@@ -334,6 +334,7 @@ impl HtmlCatalog {
 /// # Errors
 ///
 /// A missing file, compile error, or rejected `style` block.
+#[cfg(feature = "compiler")]
 pub fn render_path(
     path: &Path,
     glyph: Option<&str>,
@@ -360,6 +361,7 @@ pub fn render_path(
 /// # Errors
 ///
 /// A compile error, an ambiguous glyph, or a rejected `style` block.
+#[cfg(feature = "compiler")]
 pub fn render_str(
     source: &str,
     path: Option<&Path>,
@@ -374,6 +376,7 @@ pub fn render_str(
 /// # Errors
 ///
 /// A compile error, an ambiguous glyph, or a rejected `style` block.
+#[cfg(feature = "compiler")]
 pub fn render_str_with(
     source: &str,
     path: Option<&Path>,

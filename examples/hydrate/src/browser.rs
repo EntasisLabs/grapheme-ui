@@ -11,7 +11,10 @@ use grapheme_ui::html::{
 use js_sys::Reflect;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use web_sys::{Document, Element, Event, Node, NodeList};
+use web_sys::{
+    Document, DomParser, Element, Event, HtmlAnchorElement, MouseEvent, Node, NodeList,
+    SupportedType, XmlHttpRequest,
+};
 
 struct WebBrowserEffects;
 
@@ -62,6 +65,69 @@ impl BrowserEffects for WebBrowserEffects {
         let _ = clipboard.write_text(text);
         true
     }
+
+    fn invoke_server_action(
+        &self,
+        name: &str,
+        route: &str,
+        payload: &serde_json::Value,
+    ) -> serde_json::Value {
+        let endpoint = format!("/_gr/action/{}", encode_query_component(name));
+        let Ok(xhr) = XmlHttpRequest::new() else {
+            return serde_json::json!({
+                "ok": false,
+                "status": 0,
+                "refused": false,
+                "reason": "transport_error",
+                "action": name,
+                "diagnostic": "failed to construct XmlHttpRequest",
+            });
+        };
+        if xhr.open_with_async("POST", &endpoint, false).is_err() {
+            return serde_json::json!({
+                "ok": false,
+                "status": 0,
+                "refused": false,
+                "reason": "transport_error",
+                "action": name,
+                "diagnostic": format!("failed to open POST {endpoint}"),
+            });
+        }
+        let _ = xhr.set_request_header("Content-Type", "application/json");
+        let _ = xhr.set_request_header("Accept", "application/json");
+        let body = serde_json::json!({
+            "route": route,
+            "payload": payload,
+        })
+        .to_string();
+        if let Err(err) = xhr.send_with_opt_str(Some(&body)) {
+            return serde_json::json!({
+                "ok": false,
+                "status": 0,
+                "refused": false,
+                "reason": "transport_error",
+                "action": name,
+                "diagnostic": format!("POST {endpoint} failed: {err:?}"),
+            });
+        }
+        let status = xhr.status().unwrap_or(0);
+        let text = xhr.response_text().ok().flatten().unwrap_or_default();
+        if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(obj) = parsed.as_object_mut() {
+                obj.entry("status".to_string())
+                    .or_insert_with(|| serde_json::json!(status));
+            }
+            return parsed;
+        }
+        serde_json::json!({
+            "ok": false,
+            "status": status,
+            "refused": status == 403,
+            "reason": "invalid_response",
+            "action": name,
+            "diagnostic": format!("HTTP {status}: non-JSON server action response"),
+        })
+    }
 }
 
 fn encode_query_component(input: &str) -> String {
@@ -79,12 +145,13 @@ fn encode_query_component(input: &str) -> String {
 struct Live {
     session: HtmlSession,
     document: Document,
-    bound: HashSet<String>,
 }
 
 thread_local! {
     static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+    static BOUND: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static PAINTING: Cell<bool> = const { Cell::new(false) };
+    static NAV_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn hydrate(source: &str) -> Result<(), JsValue> {
@@ -101,7 +168,6 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
     if root.get_attribute("data-gr-hydrate").as_deref() == Some("done") {
         return Err(js_err("page is already hydrated"));
     }
-    let source = program_source(document, source)?;
     let glyph = root.get_attribute("data-gr-glyph");
     let glyph = glyph.as_deref().filter(|glyph| !glyph.is_empty());
     let mut options = RenderOptions::default();
@@ -110,8 +176,25 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
     // tree, not from the browser's serialized HTML, which would rewrite
     // attributes the parser normalized.
     let effects: Arc<dyn BrowserEffects> = Arc::new(WebBrowserEffects);
-    let mut session = HtmlSession::open_with_effects(&source, None, glyph, &options, effects)
-        .map_err(html_err)?;
+    let mut session = if source.trim().is_empty()
+        && let Some(artifact) = embedded_artifact(document)?
+    {
+        HtmlSession::open_artifact_with_effects(artifact, glyph, &options, effects)
+            .map_err(html_err)?
+    } else {
+        #[cfg(feature = "compiler")]
+        {
+            let source = program_source(document, source)?;
+            HtmlSession::open_with_effects(&source, None, glyph, &options, effects)
+                .map_err(html_err)?
+        }
+        #[cfg(not(feature = "compiler"))]
+        {
+            return Err(js_err(
+                "slim hydrator requires a pre-compiled #gr-artifact script",
+            ));
+        }
+    };
     if let Some((loader_name, loader_args)) = embedded_loader(document) {
         let _ = session
             .invoke_if_present(&loader_name, loader_args)
@@ -122,7 +205,6 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
         *slot.borrow_mut() = Some(Live {
             session,
             document: document.clone(),
-            bound: HashSet::new(),
         });
     });
     if !init_patches.is_empty() {
@@ -132,9 +214,26 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
         applied?;
     }
     ensure_listeners(document)?;
+    ensure_navigation_listeners(document)?;
     root.set_attribute("data-gr-hydrate", "done")?;
     let _ = root.remove_attribute("data-gr-error");
     Ok(())
+}
+
+fn embedded_artifact(
+    document: &Document,
+) -> Result<Option<grapheme_artifact::ArtifactEnvelope>, JsValue> {
+    let Some(script) = document.query_selector("#gr-artifact")? else {
+        return Ok(None);
+    };
+    let text = Node::text_content(script.as_ref()).unwrap_or_default();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let artifact = serde_json::from_str::<grapheme_artifact::ArtifactEnvelope>(trimmed)
+        .map_err(|err| js_err(format!("failed to parse #gr-artifact: {err}")))?;
+    Ok(Some(artifact))
 }
 
 fn canonical_url(document: &Document) -> Result<Option<String>, JsValue> {
@@ -146,6 +245,7 @@ fn canonical_url(document: &Document) -> Result<Option<String>, JsValue> {
         .filter(|href| !href.trim().is_empty()))
 }
 
+#[cfg(feature = "compiler")]
 fn program_source(document: &Document, source: &str) -> Result<String, JsValue> {
     if !source.trim().is_empty() {
         return Ok(source.to_string());
@@ -393,14 +493,11 @@ fn ensure_listeners(document: &Document) -> Result<(), JsValue> {
             }
         }
     }
-    let fresh: Vec<String> = LIVE.with(|slot| {
-        let mut live = slot.borrow_mut();
-        let Some(live) = live.as_mut() else {
-            return Vec::new();
-        };
+    let fresh: Vec<String> = BOUND.with(|slot| {
+        let mut bound = slot.borrow_mut();
         names
             .into_iter()
-            .filter(|name| live.bound.insert(name.clone()))
+            .filter(|name| bound.insert(name.clone()))
             .collect()
     });
     for name in fresh {
@@ -435,6 +532,290 @@ fn ensure_listeners(document: &Document) -> Result<(), JsValue> {
         closure.forget();
     }
     Ok(())
+}
+
+fn ensure_navigation_listeners(document: &Document) -> Result<(), JsValue> {
+    if NAV_INSTALLED.with(Cell::get) {
+        return Ok(());
+    }
+    let Some(window) = web_sys::window() else {
+        return Ok(());
+    };
+
+    let click_closure = Closure::wrap(Box::new(|event: Event| {
+        on_nav_click(&event);
+    }) as Box<dyn Fn(Event)>);
+    document.add_event_listener_with_callback("click", click_closure.as_ref().unchecked_ref())?;
+    click_closure.forget();
+
+    let popstate_closure = Closure::wrap(Box::new(|_event: Event| {
+        if let Some(window) = web_sys::window() {
+            let loc = window.location();
+            let dest = format!(
+                "{}{}{}",
+                loc.pathname().unwrap_or_else(|_| "/".to_string()),
+                loc.search().unwrap_or_default(),
+                loc.hash().unwrap_or_default()
+            );
+            navigate_to(&dest, false);
+        }
+    }) as Box<dyn Fn(Event)>);
+    window
+        .add_event_listener_with_callback("popstate", popstate_closure.as_ref().unchecked_ref())?;
+    popstate_closure.forget();
+
+    NAV_INSTALLED.with(|flag| flag.set(true));
+    Ok(())
+}
+
+fn on_nav_click(event: &Event) {
+    if event.default_prevented() {
+        return;
+    }
+    let Ok(mouse) = event.clone().dyn_into::<MouseEvent>() else {
+        return;
+    };
+    if mouse.button() != 0
+        || mouse.meta_key()
+        || mouse.ctrl_key()
+        || mouse.shift_key()
+        || mouse.alt_key()
+    {
+        return;
+    }
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    let Ok(root) = page_root(&document) else {
+        return;
+    };
+    let Some(anchor) = find_anchor_in_root(event, &root) else {
+        return;
+    };
+    if anchor.has_attribute("download") || anchor.has_attribute("data-gr-reload") {
+        return;
+    }
+    let target = anchor.target();
+    if !target.is_empty() && !target.eq_ignore_ascii_case("_self") {
+        return;
+    }
+    let Some(raw_href) = anchor.get_attribute("href") else {
+        return;
+    };
+    let trimmed = raw_href.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("mailto:")
+        || trimmed.starts_with("tel:")
+        || trimmed.starts_with("javascript:")
+    {
+        return;
+    }
+    let loc = window.location();
+    let current_origin = loc.origin().unwrap_or_default();
+    let link_origin = anchor.origin();
+    if current_origin.is_empty() || link_origin != current_origin {
+        return;
+    }
+    let link_path = anchor.pathname();
+    let link_search = anchor.search();
+    let link_hash = anchor.hash();
+    if link_path == loc.pathname().unwrap_or_default()
+        && link_search == loc.search().unwrap_or_default()
+        && !link_hash.is_empty()
+    {
+        return;
+    }
+    if looks_like_static_asset(&link_path) {
+        return;
+    }
+
+    event.prevent_default();
+    let dest = format!("{link_path}{link_search}{link_hash}");
+    navigate_to(&dest, true);
+}
+
+fn find_anchor_in_root(event: &Event, root: &Element) -> Option<HtmlAnchorElement> {
+    let target = event.target()?;
+    let node: Node = target.unchecked_into();
+    let mut current = if node.node_type() == Node::ELEMENT_NODE {
+        Some(Element::unchecked_from_js(node.into()))
+    } else {
+        node.parent_element()
+    };
+    let mut found: Option<HtmlAnchorElement> = None;
+    let mut inside_root = false;
+    while let Some(el) = current {
+        if found.is_none() && el.tag_name().eq_ignore_ascii_case("a") {
+            found = el.clone().dyn_into::<HtmlAnchorElement>().ok();
+        }
+        if Node::is_same_node(el.as_ref(), Some(root.as_ref())) {
+            inside_root = true;
+            break;
+        }
+        current = el.parent_element();
+    }
+    if inside_root { found } else { None }
+}
+
+fn looks_like_static_asset(pathname: &str) -> bool {
+    let last_segment = pathname.rsplit('/').next().unwrap_or("");
+    let Some((_, ext)) = last_segment.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "txt"
+            | "wasm"
+            | "js"
+            | "mjs"
+            | "css"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "svg"
+            | "webp"
+            | "ico"
+            | "json"
+            | "xml"
+            | "pdf"
+            | "woff"
+            | "woff2"
+            | "zip"
+    )
+}
+
+fn navigate_to(dest: &str, push_history: bool) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    if !try_spa_swap(&window, &document, dest, push_history) {
+        let _ = window.location().assign(dest);
+    }
+}
+
+fn try_spa_swap(
+    window: &web_sys::Window,
+    document: &Document,
+    dest: &str,
+    push_history: bool,
+) -> bool {
+    let Ok(xhr) = XmlHttpRequest::new() else {
+        return false;
+    };
+    if xhr.open_with_async("GET", dest, false).is_err() {
+        return false;
+    }
+    let _ = xhr.set_request_header("X-Gr-Nav", "1");
+    let _ = xhr.set_request_header("Accept", "text/html");
+    if xhr.send().is_err() {
+        return false;
+    }
+    let status = xhr.status().unwrap_or(0);
+    if status == 0 || status >= 500 {
+        return false;
+    }
+    let content_type = xhr
+        .get_response_header("content-type")
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !content_type.contains("text/html") {
+        return false;
+    }
+    let Ok(Some(html)) = xhr.response_text() else {
+        return false;
+    };
+    let Ok(parser) = DomParser::new() else {
+        return false;
+    };
+    let Ok(next_doc) = parser.parse_from_string(&html, SupportedType::TextHtml) else {
+        return false;
+    };
+    let Ok(Some(next_root)) = next_doc.query_selector("#gr-root") else {
+        return false;
+    };
+    let has_program = next_doc
+        .query_selector("#gr-program")
+        .ok()
+        .flatten()
+        .is_some();
+    let has_artifact = next_doc
+        .query_selector("#gr-artifact")
+        .ok()
+        .flatten()
+        .is_some();
+    if !has_program && !has_artifact {
+        return false;
+    }
+    let Ok(live_root) = page_root(document) else {
+        return false;
+    };
+
+    document.set_title(&next_doc.title());
+
+    if let (Ok(Some(live_style)), Ok(Some(next_style))) = (
+        document.query_selector("head style"),
+        next_doc.query_selector("head style"),
+    ) {
+        Node::set_text_content(live_style.as_ref(), next_style.text_content().as_deref());
+    }
+
+    if let Ok(Some(next_canonical)) = next_doc.query_selector("link[rel=\"canonical\"]")
+        && let Some(href) = next_canonical.get_attribute("href")
+        && let Ok(Some(live_canonical)) = document.query_selector("link[rel=\"canonical\"]")
+    {
+        let _ = live_canonical.set_attribute("href", &href);
+    }
+
+    if let Some(glyph) = next_root.get_attribute("data-gr-glyph") {
+        let _ = live_root.set_attribute("data-gr-glyph", &glyph);
+    } else {
+        let _ = live_root.remove_attribute("data-gr-glyph");
+    }
+    let _ = live_root.set_attribute("data-gr-hydrate", "pending");
+    let _ = live_root.remove_attribute("data-gr-error");
+    live_root.set_inner_html(&next_root.inner_html());
+
+    sync_embedded_script(document, &next_doc, "gr-program", "text/grapheme");
+    sync_embedded_script(document, &next_doc, "gr-artifact", "application/json");
+    sync_embedded_script(document, &next_doc, "gr-load", "application/json");
+
+    if push_history && let Ok(history) = window.history() {
+        let _ = history.push_state_with_url(&JsValue::NULL, "", Some(dest));
+    }
+    if push_history && !dest.contains('#') {
+        window.scroll_to_with_x_and_y(0.0, 0.0);
+    }
+
+    hydrate_in(document, "").is_ok()
+}
+
+fn sync_embedded_script(document: &Document, next_doc: &Document, id: &str, script_type: &str) {
+    let selector = format!("#{id}");
+    if let Ok(Some(existing)) = document.query_selector(&selector) {
+        existing.remove();
+    }
+    let Ok(Some(next_script)) = next_doc.query_selector(&selector) else {
+        return;
+    };
+    let Some(body) = document.body() else {
+        return;
+    };
+    let Ok(el) = document.create_element("script") else {
+        return;
+    };
+    let _ = el.set_attribute("id", id);
+    let _ = el.set_attribute("type", script_type);
+    Node::set_text_content(el.as_ref(), next_script.text_content().as_deref());
+    let _ = Node::append_child(body.as_ref(), el.as_ref());
 }
 
 fn event_names(root: &Element) -> Result<Vec<String>, JsValue> {

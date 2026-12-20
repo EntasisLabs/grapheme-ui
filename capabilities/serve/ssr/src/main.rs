@@ -93,6 +93,7 @@ fn dispatch(op: &str, args: &JsonValue) -> Result<JsonValue, String> {
         "render_page" => op_render_page(args),
         "render_error" => op_render_error(args),
         "static_response" => op_static_response(args),
+        "json_response" => op_json_response(args),
         other => Err(format!("unknown serve_ssr op '{other}'")),
     }
 }
@@ -499,6 +500,129 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             .then_with(|| a.rel_path.cmp(&b.rel_path))
     });
 
+    // 2a. Typed server actions: `POST /_gr/action/<name>` with JSON `{ route, payload }`.
+    if let Some(action_raw) = clean_path.strip_prefix("/_gr/action/") {
+        let method = request
+            .get("method")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("GET");
+        if !method.eq_ignore_ascii_case("POST") {
+            return Ok(json!({
+                "kind": "action_error",
+                "status": 405,
+                "payload": {
+                    "ok": false,
+                    "refused": true,
+                    "reason": "method_not_allowed",
+                    "diagnostic": "server actions require HTTP POST",
+                },
+            }));
+        }
+        let action_name = action_raw.trim_matches('/');
+        if action_name.is_empty() || action_name.contains('/') {
+            return Ok(json!({
+                "kind": "action_error",
+                "status": 400,
+                "payload": {
+                    "ok": false,
+                    "refused": true,
+                    "reason": "invalid_action_name",
+                    "diagnostic": format!("invalid server action name '{action_name}'"),
+                },
+            }));
+        }
+        let body_str = request
+            .get("body")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("");
+        let body_json: JsonValue = if body_str.trim().is_empty() {
+            json!({})
+        } else {
+            match serde_json::from_str(body_str) {
+                Ok(v) => v,
+                Err(err) => {
+                    return Ok(json!({
+                        "kind": "action_error",
+                        "status": 400,
+                        "payload": {
+                            "ok": false,
+                            "refused": false,
+                            "reason": "invalid_json",
+                            "diagnostic": format!("invalid JSON body: {err}"),
+                        },
+                    }));
+                }
+            }
+        };
+        let route_raw = body_json
+            .get("route")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("/");
+        let target_route_path = match normalize_url_path(route_raw) {
+            Ok(p) => p,
+            Err(msg) => {
+                return Ok(json!({
+                    "kind": "action_error",
+                    "status": 400,
+                    "payload": {
+                        "ok": false,
+                        "refused": true,
+                        "reason": "invalid_route",
+                        "diagnostic": msg,
+                    },
+                }));
+            }
+        };
+        let payload = body_json
+            .get("payload")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+
+        let target_segments: Vec<&str> = target_route_path
+            .trim_start_matches('/')
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .collect();
+        let query = request.get("query").cloned().unwrap_or_else(|| json!({}));
+        let cookies = request.get("cookies").cloned().unwrap_or_else(|| json!({}));
+
+        for route in &routes {
+            if let Some(params) = route.match_path(&target_segments) {
+                let mut loader_map = Map::new();
+                for (k, v) in &params {
+                    loader_map.insert(k.clone(), JsonValue::String(v.clone()));
+                }
+                loader_map.insert("params".to_string(), json!(params));
+                loader_map.insert("query".to_string(), query);
+                loader_map.insert("cookies".to_string(), cookies);
+                loader_map.insert(
+                    "path".to_string(),
+                    JsonValue::String(target_route_path.clone()),
+                );
+                return Ok(json!({
+                    "kind": "action",
+                    "action": action_name,
+                    "route_rel": route.rel_path,
+                    "route_path": route.full_path,
+                    "url_path": target_route_path,
+                    "loader": "Load",
+                    "loader_args": JsonValue::Object(loader_map),
+                    "payload": payload,
+                }));
+            }
+        }
+        return Ok(json!({
+            "kind": "action_error",
+            "status": 404,
+            "payload": {
+                "ok": false,
+                "refused": false,
+                "reason": "route_not_found",
+                "diagnostic": format!("no route matched '{target_route_path}' for action '{action_name}'"),
+            },
+        }));
+    }
+
     let req_segments: Vec<&str> = clean_path
         .trim_start_matches('/')
         .split('/')
@@ -614,12 +738,31 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
     }
 
     let options = RenderOptions::new(meta.clone());
-    let mut session = match HtmlSession::open_with(source, None, glyph, &options) {
+    let Some(artifact_val) = args.get("artifact").filter(|v| v.is_object()) else {
+        return op_render_error(&json!({
+            "status": 500,
+            "title": "Missing Compiled Artifact",
+            "message": "serve_ssr.render_page requires a pre-compiled 'artifact' from compiler.eval_store(include_artifact: true)",
+            "hmr_path": hmr_path,
+        }));
+    };
+    let artifact = match serde_json::from_value(artifact_val.clone()) {
+        Ok(a) => a,
+        Err(err) => {
+            return op_render_error(&json!({
+                "status": 500,
+                "title": "Artifact Decode Error",
+                "message": err.to_string(),
+                "hmr_path": hmr_path,
+            }));
+        }
+    };
+    let mut session = match HtmlSession::open_artifact(artifact, glyph, &options) {
         Ok(s) => s,
         Err(err) => {
             return op_render_error(&json!({
                 "status": 500,
-                "title": "Compile / Render Error",
+                "title": "Artifact Mount Error",
                 "message": err.to_string(),
                 "hmr_path": hmr_path,
             }));
@@ -659,6 +802,12 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
     scripts.push_str("\n<script type=\"text/grapheme\" id=\"gr-program\">");
     scripts.push_str(&escape_script_body(source));
     scripts.push_str("</script>");
+
+    if let Some(artifact) = args.get("artifact").filter(|v| v.is_object()) {
+        scripts.push_str("\n<script type=\"application/json\" id=\"gr-artifact\">");
+        scripts.push_str(&escape_script_body(&artifact.to_string()));
+        scripts.push_str("</script>");
+    }
 
     if let Some(loader_name) = used_loader {
         let payload = json!({
@@ -790,6 +939,23 @@ fn op_static_response(args: &JsonValue) -> Result<JsonValue, String> {
     }))
 }
 
+fn op_json_response(args: &JsonValue) -> Result<JsonValue, String> {
+    let status = args
+        .get("status")
+        .and_then(JsonValue::as_u64)
+        .unwrap_or(200) as u16;
+    let payload = args.get("payload").cloned().unwrap_or_else(|| json!({}));
+    let body = serde_json::to_string(&payload).map_err(|e| format!("serialize json: {e}"))?;
+    Ok(json!({
+        "status": status,
+        "headers": {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+        },
+        "body": body,
+    }))
+}
+
 fn mime_for_path(path: &str) -> &'static str {
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
@@ -917,11 +1083,14 @@ glyph PostApp on PostState {
     PostView
 }
 "#;
+        let engine = grapheme_sdk::GraphemeEngine::builder().build();
+        let artifact = engine.compile_artifact(source).expect("compile");
         let resp = op_render_page(&json!({
             "source": source,
+            "artifact": serde_json::to_value(&artifact).expect("artifact json"),
             "loader": "Load",
             "loader_args": { "slug": "hello-world" },
-            "hydrate_pkg": "/pkg/hydrate_web.js",
+            "hydrate_pkg": "/pkg/hydrate_slim.js",
             "hmr_path": "/_gr/hmr",
             "status": 200,
         }))
@@ -931,6 +1100,48 @@ glyph PostApp on PostState {
         assert!(body.contains("Post: hello-world"), "{body}");
         assert!(body.contains("id=\"gr-load\""), "{body}");
         assert!(body.contains("id=\"gr-program\""), "{body}");
+        assert!(body.contains("id=\"gr-artifact\""), "{body}");
         assert!(body.contains("/_gr/hmr"), "{body}");
+    }
+
+    #[test]
+    fn resolves_post_server_action_and_rejects_get() {
+        let route_entries = json!([
+            { "rel_path": "index.gr", "path": "/site/routes/index.gr", "is_file": true },
+            { "rel_path": "posts/[slug].gr", "path": "/site/routes/posts/[slug].gr", "is_file": true },
+        ]);
+
+        let post = op_resolve_plan(&json!({
+            "request": {
+                "method": "POST",
+                "path": "/_gr/action/SaveNote",
+                "query": {},
+                "cookies": {},
+                "body": "{\"route\":\"/posts/hello\",\"payload\":{\"text\":\"hi\"}}",
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("post action");
+        assert_eq!(post["kind"], "action", "{post}");
+        assert_eq!(post["action"], "SaveNote", "{post}");
+        assert_eq!(post["route_rel"], "posts/[slug].gr", "{post}");
+        assert_eq!(post["loader_args"]["slug"], "hello", "{post}");
+        assert_eq!(post["payload"]["text"], "hi", "{post}");
+
+        let get = op_resolve_plan(&json!({
+            "request": {
+                "method": "GET",
+                "path": "/_gr/action/SaveNote",
+                "query": {},
+                "cookies": {},
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("get action");
+        assert_eq!(get["kind"], "action_error", "{get}");
+        assert_eq!(get["status"], 405, "{get}");
+        assert_eq!(get["payload"]["reason"], "method_not_allowed", "{get}");
     }
 }

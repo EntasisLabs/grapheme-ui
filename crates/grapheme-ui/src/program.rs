@@ -4,18 +4,21 @@
 //! the artifact before that rewrite; the rewrite does not change themes.
 
 use grapheme_artifact::ArtifactEnvelope;
+#[cfg(feature = "compiler")]
 use grapheme_sdk::{GraphemeEngine, GraphemeSdkError, GraphemeStoreSession};
 
 use crate::expand;
 use crate::theme::ThemeBook;
 
 /// A compiled program whose views the session can evaluate, plus its themes.
+#[cfg(feature = "compiler")]
 pub(crate) struct PreparedProgram {
     pub artifact: ArtifactEnvelope,
     pub themes: ThemeBook,
 }
 
 /// Compile `source` with `engine` and inline view parameters and slots.
+#[cfg(feature = "compiler")]
 pub(crate) fn prepare(
     engine: &GraphemeEngine,
     source: &str,
@@ -26,6 +29,7 @@ pub(crate) fn prepare(
 }
 
 /// [`prepare`] and open the store session on the rewritten artifact.
+#[cfg(feature = "compiler")]
 pub(crate) fn open_session(
     engine: &GraphemeEngine,
     source: &str,

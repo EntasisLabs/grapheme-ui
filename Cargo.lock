@@ -1261,6 +1261,7 @@ dependencies = [
 name = "grapheme-serve-ssr"
 version = "0.5.0"
 dependencies = [
+ "grapheme-sdk",
  "grapheme-ui",
  "serde",
  "serde_json",
@@ -1434,6 +1435,7 @@ name = "hydrate-web"
 version = "0.5.0"
 dependencies = [
  "console_error_panic_hook",
+ "grapheme-artifact",
  "grapheme-ui",
  "js-sys",
  "serde_json",

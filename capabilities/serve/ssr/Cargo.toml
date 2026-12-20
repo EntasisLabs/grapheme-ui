@@ -14,3 +14,6 @@ path = "src/main.rs"
 grapheme-ui = { workspace = true, default-features = false, features = ["html"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+grapheme-sdk = { workspace = true }

@@ -40,46 +40,72 @@
 
 #![deny(missing_docs)]
 
+#[cfg(feature = "compiler")]
 mod bridge;
 pub mod browser;
+#[cfg(feature = "compiler")]
 mod catalog;
+#[cfg(feature = "compiler")]
 mod content;
 #[cfg(feature = "desktop")]
 pub mod desktop;
+#[cfg(feature = "compiler")]
 mod drive;
+#[cfg(feature = "compiler")]
 mod engine;
+#[cfg(feature = "compiler")]
 mod error;
+#[cfg(feature = "compiler")]
 mod eval_view;
 mod expand;
 mod grid;
+#[cfg(feature = "compiler")]
 pub mod guest;
 #[cfg(feature = "html")]
 pub mod html;
 mod load;
 mod media;
 mod program;
+#[cfg(feature = "compiler")]
 mod project;
+#[cfg(feature = "compiler")]
 mod registry;
+#[cfg(feature = "compiler")]
 mod schedule;
+#[cfg(feature = "compiler")]
 pub mod shell;
+#[cfg(feature = "compiler")]
 mod style;
+#[cfg(feature = "compiler")]
 mod surface;
 mod syntax;
+#[cfg(feature = "compiler")]
 pub mod testing;
 mod theme;
 mod type_scale;
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "desktop")))]
+#[cfg(all(
+    feature = "compiler",
+    not(target_arch = "wasm32"),
+    any(test, feature = "desktop")
+))]
 mod watch;
 
+#[cfg(feature = "compiler")]
 pub use drive::drain_driven;
+#[cfg(feature = "compiler")]
 pub use engine::{
     CapabilityCall, CapabilityHost, HostCallError, ModuleRegistry, PolicyGuard, SurfaceBuilder,
 };
+#[cfg(feature = "compiler")]
 pub use error::GraphemeUiError;
-pub use load::{Diagnostic, LoadError, LoadedProgram, format_diagnostic, load_path, load_str};
+pub use load::{Diagnostic, LoadError, LoadedProgram, format_diagnostic};
+#[cfg(feature = "compiler")]
+pub use load::{load_path, load_str};
 pub use rndr_view::{AdapterSet, ElementAdapter};
+#[cfg(feature = "compiler")]
 #[allow(deprecated)]
 pub use surface::drain_installed;
+#[cfg(feature = "compiler")]
 pub use surface::{
     DrainStatus, ERROR_OVERLAY_KEY, GraphemeNode, GraphemeSurface, ProjectedNode, install,
     with_driven_surface,

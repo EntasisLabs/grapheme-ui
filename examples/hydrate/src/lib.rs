@@ -10,21 +10,23 @@
 //! python3 -m http.server -d examples/hydrate 8000
 //! ```
 
+#[cfg(feature = "compiler")]
 mod host;
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
 
+#[cfg(feature = "compiler")]
 pub use host::label_after_hydrated_click;
 
 /// Headless wasm entry. Node calls this; it does not need a document.
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "compiler"))]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn hydrated_counter_label() -> String {
     label_after_hydrated_click()
 }
 
-/// Browser entry. Pass the `.gr` source, or an empty string to read `#gr-program`.
+/// Browser entry. Pass the `.gr` source, or an empty string to read `#gr-artifact` / `#gr-program`.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn hydrate(source: &str) -> Result<(), wasm_bindgen::JsValue> {
@@ -38,7 +40,7 @@ pub fn hydrate_in(document: &web_sys::Document, source: &str) -> Result<(), wasm
     browser::hydrate_in(document, source)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "compiler"))]
 mod tests {
     use grapheme_ui::html::{HtmlDom, HtmlSession};
 

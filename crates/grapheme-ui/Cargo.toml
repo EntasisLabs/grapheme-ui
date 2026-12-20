@@ -12,13 +12,18 @@ categories = ["gui"]
 
 [features]
 # Static HTML/CSS for a view tree. On by default so `cargo test` covers it
-# and hosts can turn it off with `--no-default-features`. No extra crates.
-default = ["html"]
+# and hosts can turn it off with `--no-default-features`.
+# `compiler` (also on by default) pulls `grapheme-sdk` + `grapheme-stdlib` so
+# `.gr` source can be compiled in-process; slim browser hydrators disable it
+# (`--no-default-features --features html`) and open pre-compiled `#gr-artifact` JSON.
+default = ["html", "compiler"]
 html = []
+compiler = ["dep:grapheme-sdk", "dep:grapheme-stdlib"]
 # Native window. Pulls the rndr facade and the winit/wgpu runner, with the
 # same text shaper and accessibility adapter a normal rndr app enables.
 # Default builds stay headless (rndr_core + rndr_ui only).
 desktop = [
+    "compiler",
     "dep:rndr",
     "dep:rndr_render",
     "rndr/parley",
@@ -29,12 +34,12 @@ desktop = [
 # Offscreen PNG capture for golden tests. Uses rndr `observe` and the
 # builtin text engine (no Parley), so pixels stay on the software adapter
 # instead of the desktop font backend. Default tests do not enable this.
-capture = ["dep:rndr_render", "rndr_render/observe", "dep:png"]
+capture = ["compiler", "dep:rndr_render", "rndr_render/observe", "dep:png"]
 
 [dependencies]
-grapheme-sdk = { workspace = true }
+grapheme-sdk = { workspace = true, optional = true }
 grapheme-runtime = { workspace = true }
-grapheme-stdlib = { workspace = true }
+grapheme-stdlib = { workspace = true, optional = true }
 grapheme-artifact = { workspace = true }
 rndr_core = { workspace = true }
 rndr_ui = { workspace = true }
