@@ -2,7 +2,7 @@
   "$schema": "grapheme.capability/v1",
   "id": "serve",
   "version": "0.6.0",
-  "grapheme_version": ">=0.13.1",
+  "grapheme_version": ">=0.14.0",
   "assets_dir": "assets",
   "runtime": {
     "kind": "hybrid",

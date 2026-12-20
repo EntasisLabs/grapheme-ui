@@ -7,14 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
+Depends on grapheme 0.13.1 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io. The bundled `serve` external capability (`capabilities/serve`, tagged separately as `serve-v0.6.0`) targets Grapheme CLI **>=0.14.0**.
+
 ### Added
 
+- **Mounted `serve` external capability (`capabilities/serve`, #54, #55, #56).** Self-contained `grapheme.capability/v1` web server package (`serve.gr`, compiler-free `serve_ssr.wasm` WASI worker, bundled `catalog/v2.json`, bundled slim MIR hydrator at `/_gr/pkg/hydrate_slim.{js,wasm}`, and `starter` + `fullstack` templates). Supports file-based routing (`routes/index.gr`, `[slug].gr`, `[...slug].gr`, `404.gr`), single-pass host-seeded SSR, typed async `fetch` server actions (`POST /_gr/action/<name>`) with CSRF enforcement (`Origin`, `Sec-Fetch-Site`, `X-Gr-Action: 1`), client store state passing (`HtmlSession::state_snapshot`), async SPA client-side navigation (`history.pushState` + `popstate`), production-safe HMR default-off (`--dev` / `--hmr` enables SSE `/_gr/hmr`), `./capabilities/serve/build.sh --pack`, `.github/workflows/release-serve.yml` (on `serve-v*` tags), and cross-repo `serve-e2e` CI.
+- **Browser host capabilities & `CodeEditor` element (#53).** Added `browser.*` host capabilities (`browser.run_grapheme`, `browser.location`, `browser.replace_url`, `browser.copy_text`, `browser.share_playground`, `browser.encode_share`, `browser.decode_share`) and `serve.action` via `BrowserEffects` (with fallible `invoke_server_action_result` for async browser `fetch`), plus the `CodeEditor` catalog element (`grapheme-ui/v2`) with live Grapheme syntax highlighting, `Tab` indentation, and `Cmd/Ctrl+Enter` submit.
+- **Full `grapheme-lang.org` site & playground (#52, #53).** Ported the live hero (`LiveRun`), interactive `/playground` with examples and URL sharing, all `/docs/*` pages, and static site metadata/assets (`scripts/site-build.sh`).
+- **Slim MIR-only browser hydrator (`hydrate-web` `--no-default-features`, #55).** Hydrates pre-compiled `#gr-artifact` pages without linking the `.gr` compiler (~1.9 MB raw / ~520 KB gzipped vs ~8.8 MB raw for the full compiler bundle).
 - **Head links.** `PageMeta.head` and `grapheme-ui html --head` (repeatable) write one `<link>` into `<head>` before the stylesheet. Allowed relations are `stylesheet`, `preconnect`, `preload`, and `dns-prefetch`, each with an `http` or `https` href. `scripts/site-build.sh` uses it to load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts. `font` in `style { }` still only sets `font-family`.
 - **Page meta for the landing card.** `PageMeta` and `grapheme-ui html` accept `--favicon`, `--og-image-width`, `--og-image-height`, `--og-image-alt`, `--twitter-card` (title, description, and image default to the Open Graph values), and `--theme-color` / `--theme-color-dark`. `scripts/site-build.sh` writes the same tags as grapheme-lang.org and copies `examples/site/favicon.svg`.
 - **Landmark tags from node keys.** A `Column`, `Row`, `Grid`, `Stack`, or `Scroll` whose own key is `header`, `nav`, `main`, `footer`, or `section` is that HTML element, without `role="group"`. `section_<name>` is also a section, so several sections can share a parent (a view call replaces the callee root's key). Other boxes stay `div`s. `Text` roles are unchanged (`title` is still `h1`, `heading` is still `h2`).
 
 ### Changed
 
+- **Async browser hydrator.** Replaced synchronous `XmlHttpRequest` in `examples/hydrate` with async `fetch` (`wasm-bindgen-futures`) for both `serve.action` and SPA navigation/popstate, sending `X-Gr-Action: 1` and snapshotted client store state.
 - **Document font.** HTML tries IBM Plex Sans before Inter, and IBM Plex Mono before `ui-monospace`. A page that does not load the face still paints the next family. Text and links that do not set `font` then use the face the landing build loads.
 - **Code lines.** `CodeBlock` and fenced markdown wrap with `pre-wrap`. Each source line is a `gr-ln` span whose `--gr-in` is the leading spaces, so a wrapped continuation hangs two characters past that indent.
 - **JSON in a code role.** A `Text` with `role: code` whose content is a JSON value is coloured: keys `#cfe0d3`, strings `#f0b48a`, numbers `#9ec9f5`, literals `#e8c38f`. Other code text stays one colour.
@@ -26,8 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Native fluid units, viewport resize & scrolling (#52).** Updated `vw`/`vh` on window resize, resolved integer `line_height` against the resolved fluid font size, restored outer `Scroll` on native landing, and hydrated mobile menu toggles in static HTML builds.
+- **Strict server-action CSRF & mistyped project directory errors.** `serve_ssr` now rejects bare `POST /_gr/action/<name>` requests lacking `Origin`, `Sec-Fetch-Site: same-origin`, or `X-Gr-Action: 1` (`403 csrf_missing_origin`) and rejects unconsumed positional directory arguments cleanly.
 - **PNG goldens on AVX-512 lavapipe.** CI sets `GALLIUM_OVERRIDE_CPU_CAPS=avx` (and keeps `LP_NATIVE_VECTOR_WIDTH=256`). Mesa 25 already caps that width at 256, and the JIT still enables AVX-512 from the host CPU caps, so the focus-ring fringe in `counter-after-typing.png` exceeded the channel tolerance of 40 on EPYC 9V45. The override clears `has_avx512*` and leaves AVX2 plus FMA, which is the path the checked-in PNGs match. The tolerance stays 40.
-
 - **Authored link styles.** The default link rule is `:where(a).gr-link`, so it keeps class specificity. It still beats the user-agent underline, and a later `[data-gr-key]` rule wins for `color` and `text-decoration`. Unstyled links stay `--gr-link` and underlined. `-webkit-text-fill-color` follows that colour, including under `prefers-color-scheme: dark`, so a filled link does not keep the system link blue.
 - **Dark landing contrast.** The mark keeps `SiteTheme.ink` behind `SiteTheme.on_ink`. The primary link's hover text uses `on_hover` (`#f5f2ea` in both appearances), so the dark hover fill does not put dark text on a dark button.
 - **Code role.** `Text` with `role: code` is monospace without the inline-code chip. The chip stays on `.gr-markdown :not(pre) > code`.

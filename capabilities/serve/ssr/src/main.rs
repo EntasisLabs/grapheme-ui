@@ -141,7 +141,6 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
 
     if let Some(cli_args) = ctx.get("cli_args").and_then(JsonValue::as_array) {
         let strs: Vec<&str> = cli_args.iter().filter_map(JsonValue::as_str).collect();
-        let mut positional_seen = false;
         let mut i = 0;
         while i < strs.len() {
             match strs[i] {
@@ -213,13 +212,9 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
                     ));
                 }
                 pos => {
-                    if positional_seen {
-                        return Err(format!(
-                            "unexpected positional argument '{pos}' for `grapheme serve`"
-                        ));
-                    }
-                    positional_seen = true;
-                    i += 1;
+                    return Err(format!(
+                        "project directory '{pos}' does not exist (pass an existing directory or run `grapheme serve` from inside your project)"
+                    ));
                 }
             }
         }
@@ -775,14 +770,19 @@ fn validate_action_csrf(request: &JsonValue) -> Result<(), (&'static str, String
         })
     };
 
-    if let Some(fetch_site) = get_header("sec-fetch-site")
-        && fetch_site.trim().eq_ignore_ascii_case("cross-site")
-    {
-        return Err((
-            "csrf_cross_site",
-            "cross-site server action requests are forbidden (Sec-Fetch-Site: cross-site)"
-                .to_string(),
-        ));
+    let mut has_same_origin_proof = false;
+
+    if let Some(fetch_site) = get_header("sec-fetch-site").map(str::trim) {
+        if fetch_site.eq_ignore_ascii_case("cross-site") {
+            return Err((
+                "csrf_cross_site",
+                "cross-site server action requests are forbidden (Sec-Fetch-Site: cross-site)"
+                    .to_string(),
+            ));
+        }
+        if fetch_site.eq_ignore_ascii_case("same-origin") {
+            has_same_origin_proof = true;
+        }
     }
 
     if let Some(origin) = get_header("origin")
@@ -806,7 +806,23 @@ fn validate_action_csrf(request: &JsonValue) -> Result<(), (&'static str, String
                 format!("Origin '{origin}' does not match Host '{host}'"),
             ));
         }
+        has_same_origin_proof = true;
     }
+
+    if let Some(action_hdr) = get_header("x-gr-action").map(str::trim)
+        && action_hdr == "1"
+    {
+        has_same_origin_proof = true;
+    }
+
+    if !has_same_origin_proof {
+        return Err((
+            "csrf_missing_origin",
+            "server action requires a same-origin Origin, Sec-Fetch-Site: same-origin, or X-Gr-Action: 1 header"
+                .to_string(),
+        ));
+    }
+
     Ok(())
 }
 
@@ -1290,6 +1306,7 @@ glyph PostApp on PostState {
             "request": {
                 "method": "POST",
                 "path": "/_gr/action/SaveNote",
+                "headers": { "x-gr-action": "1" },
                 "query": {},
                 "cookies": {},
                 "body": "{\"route\":\"/posts/hello\",\"payload\":{\"text\":\"hi\"}}",
@@ -1323,7 +1340,7 @@ glyph PostApp on PostState {
     #[test]
     fn parse_cli_defaults_to_slim_hydrator_hmr_off_and_rejects_unknown_flags() {
         let prod = op_parse_cli(&json!({
-            "cli_args": ["my-site"],
+            "cli_args": [],
             "config": {},
         }))
         .expect("prod defaults");
@@ -1334,7 +1351,7 @@ glyph PostApp on PostState {
         assert_eq!(prod["scan_dirs"], json!(["routes", "public"]));
 
         let dev = op_parse_cli(&json!({
-            "cli_args": ["my-site", "--dev", "--port", "4200"],
+            "cli_args": ["--dev", "--port", "4200"],
             "config": {},
         }))
         .expect("dev flags");
@@ -1350,14 +1367,14 @@ glyph PostApp on PostState {
         .expect_err("unknown flag must fail cleanly");
         assert!(err.contains("unknown flag '--bogus-flag'"), "{err}");
 
-        let extra_pos = op_parse_cli(&json!({
-            "cli_args": ["dir-a", "dir-b"],
+        let typo_dir = op_parse_cli(&json!({
+            "cli_args": ["typo-dir"],
             "config": {},
         }))
-        .expect_err("second positional arg must fail cleanly");
+        .expect_err("unconsumed positional dir must fail cleanly");
         assert!(
-            extra_pos.contains("unexpected positional argument 'dir-b'"),
-            "{extra_pos}"
+            typo_dir.contains("project directory 'typo-dir' does not exist"),
+            "{typo_dir}"
         );
     }
 
@@ -1384,11 +1401,32 @@ glyph PostApp on PostState {
         .expect("traversal blocked");
         assert_ne!(traversal["kind"], "static", "{traversal}");
 
+        let bare_post = op_resolve_plan(&json!({
+            "request": {
+                "method": "POST",
+                "path": "/_gr/action/SaveNote",
+                "headers": { "host": "127.0.0.1:4173" },
+                "query": {},
+                "cookies": {},
+                "body": "{\"route\":\"/posts/hello\",\"payload\":{}}",
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("bare post without csrf header");
+        assert_eq!(bare_post["kind"], "action_error", "{bare_post}");
+        assert_eq!(bare_post["status"], 403, "{bare_post}");
+        assert_eq!(bare_post["payload"]["reason"], "csrf_missing_origin");
+
         let evil_origin = op_resolve_plan(&json!({
             "request": {
                 "method": "POST",
                 "path": "/_gr/action/SaveNote",
-                "headers": { "host": "127.0.0.1:4173", "origin": "https://evil.example" },
+                "headers": {
+                    "host": "127.0.0.1:4173",
+                    "origin": "https://evil.example",
+                    "x-gr-action": "1"
+                },
                 "query": {},
                 "cookies": {},
                 "body": "{\"route\":\"/posts/hello\",\"payload\":{}}",
@@ -1405,7 +1443,11 @@ glyph PostApp on PostState {
             "request": {
                 "method": "POST",
                 "path": "/_gr/action/SaveNote",
-                "headers": { "host": "127.0.0.1:4173", "sec-fetch-site": "cross-site" },
+                "headers": {
+                    "host": "127.0.0.1:4173",
+                    "sec-fetch-site": "cross-site",
+                    "x-gr-action": "1"
+                },
                 "query": {},
                 "cookies": {},
                 "body": "{\"route\":\"/posts/hello\",\"payload\":{}}",
