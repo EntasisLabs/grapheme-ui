@@ -38,6 +38,7 @@ pub struct AuthorToken {
 }
 
 /// A token resolved to a light color and the color used when the appearance is dark.
+#[cfg(feature = "compiler")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ThemeColor {
     pub light: Color,
@@ -72,6 +73,7 @@ impl ThemeBook {
         self.themes.is_empty()
     }
 
+    #[cfg(feature = "compiler")]
     pub(crate) fn color(&self, theme: &str, key: &str) -> Option<ThemeColor> {
         let token = self.token(theme, key)?;
         let light = parse_color(&token.value)?;
@@ -79,6 +81,7 @@ impl ThemeBook {
         Some(ThemeColor { light, dark })
     }
 
+    #[cfg(feature = "compiler")]
     fn token(&self, theme: &str, key: &str) -> Option<&AuthorToken> {
         self.themes
             .iter()

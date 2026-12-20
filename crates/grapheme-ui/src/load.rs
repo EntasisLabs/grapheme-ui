@@ -3,9 +3,12 @@
 //! Compile and mount failures come back as [`Diagnostic`]s. This module does
 //! not panic on a bad program.
 
+#[cfg(feature = "compiler")]
 use std::fs;
+#[cfg(feature = "compiler")]
 use std::path::Path;
 
+#[cfg(feature = "compiler")]
 use grapheme_sdk::{GraphemeEngine, GraphemeSdkError};
 
 /// One compile or load failure.
@@ -30,9 +33,9 @@ pub struct Diagnostic {
 pub struct LoadedProgram {
     /// Source that compiled.
     pub source: String,
-    /// Path passed to [`load_path`], if any.
+    /// Path passed to `load_path`, if any.
     pub path: Option<std::path::PathBuf>,
-    /// Glyph [`crate::GraphemeSurface::mount`] should open.
+    /// Glyph `GraphemeSurface::mount` should open.
     pub glyph: String,
 }
 
@@ -58,6 +61,7 @@ impl std::fmt::Display for LoadError {
 impl std::error::Error for LoadError {}
 
 /// Read `path` and [`load_str`] it.
+#[cfg(feature = "compiler")]
 pub fn load_path(path: &Path, glyph: Option<&str>) -> Result<LoadedProgram, LoadError> {
     let source = fs::read_to_string(path).map_err(|err| {
         LoadError::one(Diagnostic {
@@ -76,6 +80,7 @@ pub fn load_path(path: &Path, glyph: Option<&str>) -> Result<LoadedProgram, Load
 ///
 /// `path` is recorded on diagnostics and is not read. `Ok` returns the glyph
 /// name the session actually mounted.
+#[cfg(feature = "compiler")]
 pub fn load_str(
     source: &str,
     path: Option<&Path>,
@@ -122,6 +127,7 @@ pub fn format_diagnostic(diagnostic: &Diagnostic) -> String {
     }
 }
 
+#[cfg(feature = "compiler")]
 impl LoadError {
     fn one(diagnostic: Diagnostic) -> Self {
         Self {
@@ -130,12 +136,13 @@ impl LoadError {
     }
 }
 
+#[cfg(feature = "compiler")]
 fn from_sdk(err: &GraphemeSdkError, path: Option<&Path>) -> Diagnostic {
     let span = err.diagnostics().into_iter().find_map(|diag| diag.span);
     Diagnostic {
         message: crate::registry::clarify_catalog_diagnostic(&err.to_string()),
         file: path.map(|path| path.display().to_string()),
         line: span.as_ref().map(|span| span.line),
-        column: span.map(|span| span.column),
+        column: span.as_ref().map(|span| span.column),
     }
 }

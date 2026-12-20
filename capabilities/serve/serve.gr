@@ -31,6 +31,8 @@ iterator DispatchPlan on Any {
   match $state.kind {
     case static => ServeStatic
     case route => ServeRoute
+    case action => ServeAction
+    case action_error => ServeActionError
     case error => ServeError
     default => ServeNotFound
   }
@@ -44,11 +46,33 @@ iterator ServeStatic on Any {
   )
 }
 
+iterator ServeAction on Any {
+  compiler.invoke_action(
+    path: $state.route_path,
+    action: $state.action,
+    payload: $state.payload,
+    loader: $state.loader,
+    loader_args: $state.loader_args
+  )
+  |> serve_ssr.json_response(
+    status: $state.status,
+    payload: $state
+  )
+}
+
+iterator ServeActionError on Any {
+  serve_ssr.json_response(
+    status: $state.status,
+    payload: $state.payload
+  )
+}
+
 iterator ServeRoute on Any {
   compiler.eval_store(
     path: $state.route_path,
     loader: $state.loader,
     loader_args: $state.loader_args,
+    include_artifact: true,
     pass: $state
   )
   |> if $state.ok == true then RenderRouteOk else RenderRouteError
@@ -63,7 +87,8 @@ iterator RenderRouteOk on Any {
     status: $state.pass.status,
     hydrate_pkg: $state.pass.hydrate_pkg,
     hmr_path: $state.pass.hmr_path,
-    meta: $state.pass.meta
+    meta: $state.pass.meta,
+    artifact: $state.artifact
   )
 }
 

@@ -8,6 +8,7 @@
 
 use grapheme_runtime::eval_tree::StyleNumber;
 use grapheme_runtime::{EvalNode, EvalTree, PropValue};
+#[cfg(feature = "compiler")]
 use rndr_core::{Entity, Grid, Layout, Track, World};
 
 /// Resting tracks and the `below(px)` replacements, narrowest last.
@@ -17,6 +18,7 @@ pub(crate) struct ColumnPlan {
     pub below: Vec<(i64, Vec<f64>)>,
 }
 
+#[cfg(feature = "compiler")]
 impl ColumnPlan {
     /// Tracks for a viewport `width` in px. The narrowest matching `below` wins.
     pub(crate) fn at(&self, width: f32) -> Vec<f64> {
@@ -107,6 +109,7 @@ fn weights_of(value: Option<&PropValue>) -> Result<Vec<f64>, String> {
 /// `Layout.gap` (already applied from `style`) is the column gap and the row
 /// gap, so a wrapped row keeps the same spacing. A bad `columns` value becomes
 /// one `1fr` track and the error is returned for a diagnostic.
+#[cfg(feature = "compiler")]
 pub(crate) fn install(
     world: &mut World,
     tree: &EvalTree,
@@ -134,9 +137,11 @@ pub(crate) fn install(
     }
 }
 
+#[cfg(feature = "compiler")]
 impl rndr_core::Component for ColumnPlan {}
 
 /// Re-pick tracks after the viewport width changes.
+#[cfg(feature = "compiler")]
 pub(crate) fn refresh(world: &mut World, width: f32) {
     let entities = world.entities_with::<ColumnPlan>();
     for entity in entities {
@@ -151,6 +156,7 @@ pub(crate) fn refresh(world: &mut World, width: f32) {
     }
 }
 
+#[cfg(feature = "compiler")]
 fn write_grid(world: &mut World, entity: Entity, weights: &[f64], gap: f32) {
     world.insert(
         entity,

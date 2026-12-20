@@ -16,4 +16,5 @@ host = "127.0.0.1"
 port = 4173
 routes_dir = "routes"
 public_dir = "public"
+hydrate_pkg = "/pkg/hydrate_slim.js"
 title = "Grapheme Serve Demo"
