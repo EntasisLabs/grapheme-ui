@@ -243,3 +243,23 @@ fn grid_rejects_a_columns_value_that_is_not_a_float_list() {
     assert!(message.contains("[Float]"), "{message}");
     assert!(err.diagnostics[0].line.is_some(), "{err:?}");
 }
+
+#[test]
+fn serve_catalog_matches_standard_merged_catalog() {
+    let expected: serde_json::Value =
+        serde_json::from_str(&grapheme_ui::standard_catalog_json()).expect("parse standard");
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../capabilities/serve/catalog/v2.json");
+    if std::env::var("UPDATE_CATALOG").as_deref() == Ok("1") {
+        let pretty = serde_json::to_string_pretty(&expected).expect("format") + "\n";
+        std::fs::write(&path, pretty).expect("write catalog");
+    }
+    let bundled: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).expect("read capabilities/serve/catalog/v2.json"),
+    )
+    .expect("parse bundled");
+    assert_eq!(
+        bundled, expected,
+        "capabilities/serve/catalog/v2.json drifted from grapheme_ui::standard_catalog_json() (rerun with UPDATE_CATALOG=1)"
+    );
+}

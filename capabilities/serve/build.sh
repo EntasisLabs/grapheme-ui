@@ -21,7 +21,6 @@ for arg in "$@"; do
 done
 
 mkdir -p "$CAP_DIR/catalog" "$CAP_DIR/assets/pkg"
-cp "$ROOT/crates/grapheme-ui/catalog/v2.json" "$CAP_DIR/catalog/v2.json"
 
 echo "Building serve_ssr.wasm (wasm32-wasip1)..."
 cargo build -p grapheme-serve-ssr --release --target wasm32-wasip1
@@ -50,7 +49,7 @@ fi
 ls -lh "$OUT" "$CAP_DIR/assets/pkg/"
 
 if [ "$PACK" = "1" ]; then
-  VERSION="$(python3 -c 'import json; print(json.load(open("capabilities/serve/capability.json"))["version"])')"
+  VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CAP_DIR/capability.json" | head -n1)"
   DIST="$CAP_DIR/dist"
   STAGE="$DIST/grapheme-serve-$VERSION"
   rm -rf "$STAGE"

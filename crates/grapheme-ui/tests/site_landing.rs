@@ -412,21 +412,33 @@ fn landing_page_scrolls_to_footer_on_native() {
 #[test]
 fn site_build_loads_ibm_plex() {
     let script = include_str!("../../../scripts/site-build.sh");
-    assert!(script.contains("fonts.googleapis.com"));
-    assert!(script.contains("fonts.gstatic.com"));
-    assert!(script.contains("IBM+Plex+Sans:wght@400;500;600"));
-    assert!(script.contains("IBM+Plex+Mono:wght@400;500"));
-    assert!(script.contains("--head"));
-    assert!(script.contains("--favicon favicon.svg"));
-    assert!(script.contains("--og-image-width 1200"));
-    assert!(script.contains("--og-image-height 630"));
-    assert!(script.contains("--og-image-alt"));
-    assert!(script.contains("--twitter-card summary_large_image"));
-    assert!(script.contains("--theme-color \"#1f3528\""));
-    assert!(script.contains("--theme-color-dark \"#141a16\""));
-    assert!(script.contains("favicon.svg"));
-    assert!(script.contains("id=\"gr-program\""));
+    let gr_workflow = include_str!("../../../scripts/site-build/build.gr");
+    let builder_rs = include_str!("../../../capabilities/serve/ssr/src/site_build.rs");
+
+    assert!(
+        !script.contains("python3"),
+        "site-build.sh must not depend on python3"
+    );
+    assert!(script.contains("site-build"));
     assert!(script.contains("hydrate-web"));
-    assert!(script.contains("hydrate_web.js"));
-    assert!(script.contains("<noscript>"));
+
+    assert!(gr_workflow.contains("serve_ssr.site_build_init"));
+    assert!(gr_workflow.contains("serve_ssr.site_build_step"));
+    assert!(gr_workflow.contains("compiler.eval_store"));
+    assert!(gr_workflow.contains("fs.read_file"));
+    assert!(gr_workflow.contains("fs.write_file"));
+
+    assert!(builder_rs.contains("fonts.googleapis.com"));
+    assert!(builder_rs.contains("fonts.gstatic.com"));
+    assert!(builder_rs.contains("IBM+Plex+Sans:wght@400;500;600"));
+    assert!(builder_rs.contains("IBM+Plex+Mono:wght@400;500"));
+    assert!(builder_rs.contains("favicon.svg"));
+    assert!(builder_rs.contains("og_image_width: Some(1200)"));
+    assert!(builder_rs.contains("og_image_height: Some(630)"));
+    assert!(builder_rs.contains("summary_large_image"));
+    assert!(builder_rs.contains("\"#1f3528\""));
+    assert!(builder_rs.contains("\"#141a16\""));
+    assert!(builder_rs.contains(r#"id="gr-program""#));
+    assert!(builder_rs.contains("hydrate_web.js"));
+    assert!(builder_rs.contains("<noscript>"));
 }
