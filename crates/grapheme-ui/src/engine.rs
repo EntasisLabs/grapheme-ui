@@ -212,6 +212,24 @@ impl SurfaceBuilder {
         self
     }
 
+    /// Install the `browser.*` host module backed by `effects` on this surface.
+    ///
+    /// Native runners can pass [`crate::browser::headless_effects`] so programs
+    /// using `browser.run_grapheme` or URL/clipboard helpers work outside a
+    /// browser tab too.
+    pub fn browser_effects(mut self, effects: Arc<dyn crate::browser::BrowserEffects>) -> Self {
+        let previous = self.registry.take();
+        self.registry = Some(Box::new(move |registry| {
+            crate::browser::register_browser_module(registry);
+            if let Some(prev) = previous {
+                prev(registry);
+            }
+        }));
+        self.chain_interceptor(move |call| {
+            crate::browser::dispatch_browser_call(effects.as_ref(), call)
+        })
+    }
+
     /// Replace the merged adapter catalog for this surface's compile.
     ///
     /// `json` is a data-only catalog document (`$catalog`, elements, props,

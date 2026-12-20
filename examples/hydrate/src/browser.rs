@@ -2,7 +2,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::sync::Arc;
 
+use grapheme_ui::browser::{BrowserEffects, BrowserLocation};
 use grapheme_ui::html::{
     ControlReading, DomEvent, DomPatch, DomStep, HtmlSession, RenderOptions, payload_from_control,
 };
@@ -10,6 +12,69 @@ use js_sys::Reflect;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{Document, Element, Event, Node, NodeList};
+
+struct WebBrowserEffects;
+
+impl BrowserEffects for WebBrowserEffects {
+    fn location(&self) -> BrowserLocation {
+        let Some(window) = web_sys::window() else {
+            return BrowserLocation::default();
+        };
+        let loc = window.location();
+        BrowserLocation {
+            href: loc.href().unwrap_or_default(),
+            pathname: loc.pathname().unwrap_or_default(),
+            search: loc.search().unwrap_or_default(),
+            hash: loc.hash().unwrap_or_default(),
+        }
+    }
+
+    fn replace_url(&self, example: Option<&str>, hash: Option<&str>) -> String {
+        let Some(window) = web_sys::window() else {
+            return String::new();
+        };
+        let loc = window.location();
+        let origin = loc.origin().unwrap_or_default();
+        let pathname = loc.pathname().unwrap_or_else(|_| "/".to_string());
+        let search = match example.filter(|s| !s.is_empty()) {
+            Some(ex) => format!("?example={}", encode_query_component(ex)),
+            None => String::new(),
+        };
+        let hash_part = match hash.filter(|s| !s.is_empty()) {
+            Some(h) if h.starts_with('#') => h.to_string(),
+            Some(h) => format!("#{h}"),
+            None => String::new(),
+        };
+        let relative = format!("{pathname}{search}{hash_part}");
+        let full = format!("{origin}{relative}");
+        if let Ok(history) = window.history() {
+            let state = history.state().unwrap_or(JsValue::NULL);
+            let _ = history.replace_state_with_url(&state, "", Some(&relative));
+        }
+        full
+    }
+
+    fn copy_text(&self, text: &str) -> bool {
+        let Some(window) = web_sys::window() else {
+            return false;
+        };
+        let clipboard = window.navigator().clipboard();
+        let _ = clipboard.write_text(text);
+        true
+    }
+}
+
+fn encode_query_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    out
+}
 
 struct Live {
     session: HtmlSession,
@@ -44,7 +109,10 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
     // The session's first render is the static page. Patches start from that
     // tree, not from the browser's serialized HTML, which would rewrite
     // attributes the parser normalized.
-    let session = HtmlSession::open_with(&source, None, glyph, &options).map_err(html_err)?;
+    let effects: Arc<dyn BrowserEffects> = Arc::new(WebBrowserEffects);
+    let mut session = HtmlSession::open_with_effects(&source, None, glyph, &options, effects)
+        .map_err(html_err)?;
+    let init_patches = session.invoke_if_present("Init", None).map_err(html_err)?;
     LIVE.with(|slot| {
         *slot.borrow_mut() = Some(Live {
             session,
@@ -52,6 +120,12 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
             bound: HashSet::new(),
         });
     });
+    if !init_patches.is_empty() {
+        PAINTING.with(|flag| flag.set(true));
+        let applied = apply_patches(document, &init_patches);
+        PAINTING.with(|flag| flag.set(false));
+        applied?;
+    }
     ensure_listeners(document)?;
     root.set_attribute("data-gr-hydrate", "done")?;
     let _ = root.remove_attribute("data-gr-error");
@@ -85,16 +159,20 @@ fn on_event(event: &Event) -> Result<(), JsValue> {
     if PAINTING.with(Cell::get) {
         return Ok(());
     }
-    let Some(binding) = find_binding(event)? else {
+    let Some((binding, mapped_name)) = find_binding(event)? else {
         return Ok(());
     };
-    let dom_event = read_event(&binding, event)?;
+    let dom_event = read_event(&binding, &mapped_name)?;
+    dispatch_and_paint(&dom_event)
+}
+
+fn dispatch_and_paint(dom_event: &DomEvent) -> Result<(), JsValue> {
     let patches = LIVE.with(|slot| {
         let mut live = slot.borrow_mut();
         let live = live
             .as_mut()
             .ok_or_else(|| js_err("hydration has no session"))?;
-        live.session.dispatch(&dom_event).map_err(html_err)
+        live.session.dispatch(dom_event).map_err(html_err)
     })?;
     let document = LIVE
         .with(|slot| slot.borrow().as_ref().map(|live| live.document.clone()))
@@ -111,23 +189,125 @@ fn on_event(event: &Event) -> Result<(), JsValue> {
     Ok(())
 }
 
-fn find_binding(event: &Event) -> Result<Option<Element>, JsValue> {
+fn on_editor_keydown(event: &Event) -> Result<(), JsValue> {
+    if PAINTING.with(Cell::get) {
+        return Ok(());
+    }
+    let Ok(key_event) = event.clone().dyn_into::<web_sys::KeyboardEvent>() else {
+        return Ok(());
+    };
+    let Some(target) = event.target() else {
+        return Ok(());
+    };
+    let Ok(textarea) = target.dyn_into::<web_sys::HtmlTextAreaElement>() else {
+        return Ok(());
+    };
+    let Some(binding) = find_binding_for_element(textarea.as_ref(), None)? else {
+        return Ok(());
+    };
+    if binding.get_attribute("data-gr-element").as_deref() != Some("CodeEditor") {
+        return Ok(());
+    }
+    let key = key_event.key();
+    if (key_event.meta_key() || key_event.ctrl_key())
+        && key == "Enter"
+        && lists_event(&binding, "submit")
+    {
+        key_event.prevent_default();
+        let dom_event = read_event(&binding, "submit")?;
+        return dispatch_and_paint(&dom_event);
+    }
+    if key == "Tab" {
+        key_event.prevent_default();
+        let value = textarea.value();
+        let start = textarea.selection_start().ok().flatten().unwrap_or(0) as usize;
+        let end = textarea
+            .selection_end()
+            .ok()
+            .flatten()
+            .unwrap_or(start as u32) as usize;
+        let utf16: Vec<u16> = value.encode_utf16().collect();
+        let s = start.min(utf16.len());
+        let e = end.min(utf16.len());
+        let mut next = Vec::with_capacity(utf16.len() + 2);
+        next.extend_from_slice(&utf16[..s]);
+        next.push(b' ' as u16);
+        next.push(b' ' as u16);
+        next.extend_from_slice(&utf16[e..]);
+        let next_str = String::from_utf16_lossy(&next);
+        textarea.set_value(&next_str);
+        let caret = (s + 2) as u32;
+        let _ = textarea.set_selection_range(caret, caret);
+        if lists_event(&binding, "change") {
+            let dom_event = read_event(&binding, "change")?;
+            return dispatch_and_paint(&dom_event);
+        }
+    }
+    Ok(())
+}
+
+fn on_editor_scroll(event: &Event) {
+    let Some(target) = event.target() else {
+        return;
+    };
+    let Ok(textarea) = target.dyn_into::<web_sys::HtmlTextAreaElement>() else {
+        return;
+    };
+    let Some(parent) = textarea.parent_element() else {
+        return;
+    };
+    if parent.get_attribute("data-gr-element").as_deref() != Some("CodeEditor") {
+        return;
+    }
+    if let Ok(Some(hl)) = parent.query_selector(".gr-editor-hl") {
+        hl.set_scroll_top(textarea.scroll_top());
+        hl.set_scroll_left(textarea.scroll_left());
+    }
+}
+
+fn find_binding(event: &Event) -> Result<Option<(Element, String)>, JsValue> {
     let Some(target) = event.target() else {
         return Ok(None);
     };
     let node: Node = target.unchecked_into();
-    let mut current = if node.node_type() == Node::ELEMENT_NODE {
+    let start = if node.node_type() == Node::ELEMENT_NODE {
         Some(Element::unchecked_from_js(node.into()))
     } else {
         node.parent_element()
     };
-    let name = event.type_();
+    let Some(start) = start else {
+        return Ok(None);
+    };
+    let raw_name = event.type_();
+    let mapped = if raw_name == "input" {
+        "change"
+    } else {
+        raw_name.as_str()
+    };
+    if let Some(el) = find_binding_for_element(&start, Some(mapped))? {
+        if raw_name == "input"
+            && el.get_attribute("data-gr-element").as_deref() != Some("CodeEditor")
+        {
+            return Ok(None);
+        }
+        return Ok(Some((el, mapped.to_string())));
+    }
+    Ok(None)
+}
+
+fn find_binding_for_element(
+    start: &Element,
+    event_name: Option<&str>,
+) -> Result<Option<Element>, JsValue> {
+    let mut current = Some(start.clone());
     let document = LIVE
         .with(|slot| slot.borrow().as_ref().map(|live| live.document.clone()))
         .ok_or_else(|| js_err("hydration has no session"))?;
     let root = page_root(&document)?;
     while let Some(el) = current {
-        if lists_event(&el, &name) && el.get_attribute("data-gr-key").is_some() {
+        if el.get_attribute("data-gr-key").is_some()
+            && event_name.is_none_or(|name| lists_event(&el, name))
+        {
             return Ok(Some(el));
         }
         if Node::is_same_node(el.as_ref(), Some(root.as_ref())) {
@@ -138,8 +318,7 @@ fn find_binding(event: &Event) -> Result<Option<Element>, JsValue> {
     Ok(None)
 }
 
-fn read_event(binding: &Element, event: &Event) -> Result<DomEvent, JsValue> {
-    let name = event.type_();
+fn read_event(binding: &Element, name: &str) -> Result<DomEvent, JsValue> {
     let key = binding.get_attribute("data-gr-key").unwrap_or_default();
     let action_id = binding
         .get_attribute(&format!("data-gr-on-{name}"))
@@ -163,7 +342,7 @@ fn read_event(binding: &Element, event: &Event) -> Result<DomEvent, JsValue> {
     };
     Ok(DomEvent {
         key,
-        name,
+        name: name.to_string(),
         action_id,
         target,
         payload,
@@ -198,7 +377,17 @@ fn find_control(el: &Element) -> Option<Element> {
 
 fn ensure_listeners(document: &Document) -> Result<(), JsValue> {
     let root = page_root(document)?;
-    let names = event_names(&root)?;
+    let mut names = event_names(&root)?;
+    let has_editor = root
+        .query_selector("[data-gr-element=\"CodeEditor\"]")?
+        .is_some();
+    if has_editor {
+        for extra in ["input", "keydown", "scroll"] {
+            if !names.iter().any(|existing| existing == extra) {
+                names.push(extra.to_string());
+            }
+        }
+    }
     let fresh: Vec<String> = LIVE.with(|slot| {
         let mut live = slot.borrow_mut();
         let Some(live) = live.as_mut() else {
@@ -210,6 +399,28 @@ fn ensure_listeners(document: &Document) -> Result<(), JsValue> {
             .collect()
     });
     for name in fresh {
+        if name == "keydown" {
+            let closure = Closure::wrap(Box::new(|event: Event| {
+                if let Err(err) = on_editor_keydown(&event) {
+                    report_error(&err);
+                }
+            }) as Box<dyn Fn(Event)>);
+            root.add_event_listener_with_callback("keydown", closure.as_ref().unchecked_ref())?;
+            closure.forget();
+            continue;
+        }
+        if name == "scroll" {
+            let closure = Closure::wrap(Box::new(|event: Event| {
+                on_editor_scroll(&event);
+            }) as Box<dyn Fn(Event)>);
+            root.add_event_listener_with_callback_and_bool(
+                "scroll",
+                closure.as_ref().unchecked_ref(),
+                true,
+            )?;
+            closure.forget();
+            continue;
+        }
         let closure = Closure::wrap(Box::new(|event: Event| {
             if let Err(err) = on_event(&event) {
                 report_error(&err);
@@ -252,7 +463,14 @@ fn apply_patch(document: &Document, patch: &DomPatch) -> Result<(), JsValue> {
     match patch {
         DomPatch::SetText { key, path, text } => {
             let el = locate(document, key, path)?;
-            Node::set_text_content(el.as_ref(), Some(text));
+            if el.tag_name().eq_ignore_ascii_case("textarea") {
+                if js_string(&el, "value") != *text {
+                    let _ =
+                        Reflect::set(&el, &JsValue::from_str("value"), &JsValue::from_str(text));
+                }
+            } else {
+                Node::set_text_content(el.as_ref(), Some(text));
+            }
         }
         DomPatch::SetAttr {
             key,

@@ -407,9 +407,10 @@ impl Elem {
 
     fn significant_text(&self) -> String {
         let mut text = String::new();
+        let preserve_ws = self.tag == "textarea";
         for child in &self.children {
             if let Child::Text(value) = child
-                && !value.trim().is_empty()
+                && (preserve_ws || !value.trim().is_empty())
             {
                 text.push_str(value);
             }

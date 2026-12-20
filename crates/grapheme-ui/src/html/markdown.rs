@@ -36,6 +36,19 @@ pub(crate) fn render(source: &str) -> String {
             i += 1;
             continue;
         }
+        if is_thematic_break(lines[i]) {
+            out.push_str("\n<hr>");
+            i += 1;
+            continue;
+        }
+        if blockquote_line(lines[i]).is_some() {
+            i = write_blockquote(&lines, i, &mut out);
+            continue;
+        }
+        if let Some(aligns) = table_header(&lines, i) {
+            i = write_table(&lines, i, &aligns, &mut out);
+            continue;
+        }
         if list_marker(lines[i]).is_some() {
             i = write_list(&lines, i, &mut out);
             continue;
@@ -46,6 +59,9 @@ pub(crate) fn render(source: &str) -> String {
             && !lines[i].trim().is_empty()
             && fence_open(lines[i]).is_none()
             && heading(lines[i]).is_none()
+            && !is_thematic_break(lines[i])
+            && blockquote_line(lines[i]).is_none()
+            && table_header(&lines, i).is_none()
             && list_marker(lines[i]).is_none()
         {
             i += 1;
@@ -69,6 +85,171 @@ fn lines_of(source: &str) -> Vec<&str> {
         .split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .collect()
+}
+
+fn is_thematic_break(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.len() < 3 {
+        return false;
+    }
+    let mut marker: Option<u8> = None;
+    let mut count = 0usize;
+    for byte in trimmed.bytes() {
+        if byte == b' ' || byte == b'\t' {
+            continue;
+        }
+        if !matches!(byte, b'-' | b'*' | b'_') {
+            return false;
+        }
+        match marker {
+            None => marker = Some(byte),
+            Some(prev) if prev != byte => return false,
+            _ => {}
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+fn blockquote_line(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix('>')?;
+    Some(rest.strip_prefix(' ').unwrap_or(rest))
+}
+
+fn write_blockquote(lines: &[&str], mut index: usize, out: &mut String) -> usize {
+    let mut inner = String::new();
+    while index < lines.len() {
+        let Some(body) = blockquote_line(lines[index]) else {
+            break;
+        };
+        if !inner.is_empty() {
+            inner.push('\n');
+        }
+        inner.push_str(body);
+        index += 1;
+    }
+    out.push_str("\n<blockquote>");
+    out.push_str(&render(&inner));
+    out.push_str("\n</blockquote>");
+    index
+}
+
+#[derive(Clone, Copy)]
+enum Align {
+    None,
+    Left,
+    Center,
+    Right,
+}
+
+fn table_header(lines: &[&str], index: usize) -> Option<Vec<Align>> {
+    let header = lines.get(index)?;
+    let sep = lines.get(index + 1)?;
+    if !header.contains('|') || !sep.contains('|') {
+        return None;
+    }
+    let header_cells = split_table_row(header);
+    let sep_cells = split_table_row(sep);
+    if header_cells.is_empty() || header_cells.len() != sep_cells.len() {
+        return None;
+    }
+    let mut aligns = Vec::with_capacity(sep_cells.len());
+    for cell in sep_cells {
+        let cell = cell.trim();
+        if cell.is_empty() {
+            return None;
+        }
+        let left = cell.starts_with(':');
+        let right = cell.ends_with(':');
+        let inner = cell.trim_matches(':');
+        if inner.len() < 3 || !inner.bytes().all(|b| b == b'-') {
+            return None;
+        }
+        aligns.push(match (left, right) {
+            (true, true) => Align::Center,
+            (true, false) => Align::Left,
+            (false, true) => Align::Right,
+            (false, false) => Align::None,
+        });
+    }
+    Some(aligns)
+}
+
+fn split_table_row(line: &str) -> Vec<&str> {
+    let trimmed = line.trim();
+    let trimmed = trimmed.strip_prefix('|').unwrap_or(trimmed);
+    let trimmed = trimmed.strip_suffix('|').unwrap_or(trimmed);
+    let bytes = trimmed.as_bytes();
+    let mut cells = Vec::new();
+    let mut start = 0usize;
+    let mut in_code = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if i + 1 < bytes.len() => i += 2,
+            b'`' => {
+                in_code = !in_code;
+                i += 1;
+            }
+            b'|' if !in_code => {
+                cells.push(trimmed[start..i].trim());
+                i += 1;
+                start = i;
+            }
+            _ => i += 1,
+        }
+    }
+    cells.push(trimmed[start..].trim());
+    cells
+}
+
+fn write_table(lines: &[&str], index: usize, aligns: &[Align], out: &mut String) -> usize {
+    let header_cells = split_table_row(lines[index]);
+    out.push_str("\n<div class=\"gr-table-wrap\"><table>\n<thead><tr>");
+    for (col, cell) in header_cells.iter().enumerate() {
+        write_table_cell(
+            "th",
+            cell,
+            aligns.get(col).copied().unwrap_or(Align::None),
+            out,
+        );
+    }
+    out.push_str("</tr></thead>\n<tbody>");
+    let mut next = index + 2;
+    while next < lines.len() {
+        let line = lines[next];
+        if line.trim().is_empty() || !line.contains('|') {
+            break;
+        }
+        let row = split_table_row(line);
+        out.push_str("\n<tr>");
+        for (col, align) in aligns.iter().enumerate() {
+            let cell = row.get(col).copied().unwrap_or("");
+            write_table_cell("td", cell, *align, out);
+        }
+        out.push_str("</tr>");
+        next += 1;
+    }
+    out.push_str("\n</tbody></table></div>");
+    next
+}
+
+fn write_table_cell(tag: &str, cell: &str, align: Align, out: &mut String) {
+    out.push('<');
+    out.push_str(tag);
+    match align {
+        Align::None => {}
+        Align::Left => out.push_str(" style=\"text-align:left\""),
+        Align::Center => out.push_str(" style=\"text-align:center\""),
+        Align::Right => out.push_str(" style=\"text-align:right\""),
+    }
+    out.push('>');
+    let unescaped = cell.replace("\\|", "|");
+    inline(&unescaped, out);
+    out.push_str("</");
+    out.push_str(tag);
+    out.push('>');
 }
 
 struct Fence<'a> {
@@ -526,5 +707,39 @@ mod tests {
         assert!(html.contains("<p>nope</p>"));
         assert!(!html.contains(">nope</a>"));
         assert!(!html.contains("<a href=\"javascript:"));
+    }
+
+    #[test]
+    fn markdown_renders_tables_blockquotes_and_hr() {
+        let html = render(
+            "> A quoted note with `code`.\n\n---\n\n| Name | Value |\n| :--- | ---: |\n| `alpha` | 42 |\n| beta | **ok** |\n",
+        );
+        assert!(
+            html.contains(
+                "<blockquote>\n<p>A quoted note with <code>code</code>.</p>\n</blockquote>"
+            ),
+            "{html}"
+        );
+        assert!(html.contains("<hr>"), "{html}");
+        assert!(
+            html.contains("<div class=\"gr-table-wrap\"><table>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<th style=\"text-align:left\">Name</th>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<th style=\"text-align:right\">Value</th>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<td style=\"text-align:left\"><code>alpha</code></td>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<td style=\"text-align:right\"><strong>ok</strong></td>"),
+            "{html}"
+        );
     }
 }

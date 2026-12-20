@@ -619,7 +619,7 @@ fn element_display(
         "Column" | "Row" | "Scroll" | "Card" | "Surface" | "Callout" | "Glow" | "Markdown"
         | "CodeBlock" | "TextField" | "Slider" | "Switch" | "Checkbox" | "ProgressBar"
         | "ProgressRing" | "Spinner" => "flex",
-        "Grid" | "Stack" => "grid",
+        "Grid" | "Stack" | "CodeEditor" => "grid",
         "Button" | "Badge" | "Avatar" => "inline-flex",
         "Link" => {
             if node.children().is_empty() {

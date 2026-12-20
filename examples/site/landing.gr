@@ -1,10 +1,31 @@
 // Landing page for grapheme-lang.org, in the syntax adopted 2026-12-17.
 // Consts are inlined. Theme tokens stay references. Named styles, view
 // parameters, slots, fluid lengths, and below() are the forms this page shows.
+// Interactive LiveRun panels compile and execute real Grapheme programs in-tab
+// via the `browser.run_grapheme` host capability.
 
 struct LinkItem {
   label: String
   href: String
+}
+
+struct TraceStep {
+  id: String
+  num: String
+  function_name: String
+  op: String
+  ok: Bool
+}
+
+struct RunResult {
+  ok: Bool
+  phase: String
+  status_label: String
+  artifact_id: String
+  steps_summary: String
+  final_state: String
+  message: String
+  tail_steps: [TraceStep]
 }
 
 const FONT_SANS = "IBM Plex Sans"
@@ -18,6 +39,7 @@ theme SiteTheme {
   line: "#1f352824"
   panel: "#171614"
   panel_well: "#1e1d1a"
+  panel_line: "#2c2a27"
   trace_ok: "#a8d5b3"
   trace_meta: "#8e9a91"
   trace_dim: "#626c65"
@@ -34,6 +56,7 @@ theme SiteTheme {
     line: "#ece8df2e"
     panel: "#0e1210"
     panel_well: "#171614"
+    panel_line: "#26312a"
     on_ink: "#141a16"
     hover_fill: "#24352b"
   }
@@ -60,22 +83,70 @@ style PrimaryLink {
   hover { fill: SiteTheme.hover_fill, color: SiteTheme.on_hover }
 }
 
+style RunActionBtn {
+  padding: 0
+  border: { width: 0, color: SiteTheme.panel_well }
+  fill: SiteTheme.panel_well
+  color: SiteTheme.trace_ink
+  font: FONT_MONO
+  size: 0.7rem
+  weight: regular
+  hover { color: SiteTheme.trace_ok }
+}
+
 state Site {
   menu_open: Bool = false
+  hero_runs: Int = 0
+  refusal_runs: Int = 0
+  hero_source: String = "import core from \"grapheme/core\"\n\nstruct Release {\n  service: String\n  step: Float\n  status: String\n}\n\nglyph Main { Rollout }\n\nquery Rollout on Any -> Release {\n  Release { service: \"checkout\", step: 0.0, status: \"ramping\" }\n  |> Ramp\n}\n\niterator Ramp on Release -> Release @core_default @loop(max: 10, merge: \"replace\") {\n  match $state.status {\n    case complete => return\n    default => Advance\n  }\n}\n\nmutation Advance on Release -> Release @core_default {\n  inc_field(field: \"step\")\n  |> if $state.step >= 3.0 then set { status: \"complete\" } else set { status: \"ramping\" }\n}\n"
+  refusal_source: String = "import http from \"grapheme/http\"\n\nquery NeedsHttp {\n  http.get(url: \"https://example.com\")\n}\n"
+  hero: RunResult = {
+    ok: true,
+    phase: "ok",
+    status_label: "ok",
+    artifact_id: "",
+    steps_summary: "15 steps",
+    final_state: "{\n  \"service\": \"checkout\",\n  \"status\": \"complete\",\n  \"step\": 3\n}",
+    message: "",
+    tail_steps: [
+      { id: "ssr-5", num: "06", function_name: "Advance", op: "core.inc_field", ok: true },
+      { id: "ssr-6", num: "07", function_name: "Advance", op: "flow.if", ok: true },
+      { id: "ssr-7", num: "08", function_name: "Ramp", op: "flow.match", ok: true },
+      { id: "ssr-8", num: "09", function_name: "Advance", op: "core.inc_field", ok: true },
+      { id: "ssr-9", num: "10", function_name: "Advance", op: "flow.if", ok: true },
+      { id: "ssr-10", num: "11", function_name: "Ramp", op: "flow.match", ok: true },
+      { id: "ssr-11", num: "12", function_name: "Advance", op: "core.inc_field", ok: true },
+      { id: "ssr-12", num: "13", function_name: "Advance", op: "flow.if", ok: true },
+      { id: "ssr-13", num: "14", function_name: "Ramp", op: "flow.match", ok: true },
+      { id: "ssr-14", num: "15", function_name: "Ramp", op: "flow.return", ok: true }
+    ]
+  }
+  refusal: RunResult = {
+    ok: false,
+    phase: "refused",
+    status_label: "refused · step 01",
+    artifact_id: "",
+    steps_summary: "1 step",
+    final_state: "",
+    message: "capability 'http.get' is outside the Wasm stdlib profile; host must provide grapheme.runtime.host.v1::call.capability",
+    tail_steps: [
+      { id: "ssr-ref-0", num: "01", function_name: "NeedsHttp", op: "http.get", ok: false }
+    ]
+  }
   nav: [LinkItem] = [
-    { label: "Docs", href: "https://grapheme-lang.org/docs/why-grapheme" },
-    { label: "Tutorials", href: "https://grapheme-lang.org/docs/tutorials" },
-    { label: "Playground", href: "https://grapheme-lang.org/playground" },
+    { label: "Docs", href: "/docs/why-grapheme" },
+    { label: "Tutorials", href: "/docs/tutorials" },
+    { label: "Playground", href: "/playground" },
     { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
   ]
   learn: [LinkItem] = [
-    { label: "Why Grapheme", href: "https://grapheme-lang.org/docs/why-grapheme" },
-    { label: "Quickstart", href: "https://grapheme-lang.org/docs/quickstart" },
-    { label: "Language tour", href: "https://grapheme-lang.org/docs/language-tour" },
-    { label: "Tutorials", href: "https://grapheme-lang.org/docs/tutorials" }
+    { label: "Why Grapheme", href: "/docs/why-grapheme" },
+    { label: "Quickstart", href: "/docs/quickstart" },
+    { label: "Language tour", href: "/docs/language-tour" },
+    { label: "Tutorials", href: "/docs/tutorials" }
   ]
   tools: [LinkItem] = [
-    { label: "Playground", href: "https://grapheme-lang.org/playground" },
+    { label: "Playground", href: "/playground" },
     { label: "Examples", href: "https://github.com/EntasisLabs/grapheme/tree/main/examples" },
     { label: "VS Code", href: "https://github.com/EntasisLabs/grapheme/tree/main/extensions/grapheme-vscode" },
     { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
@@ -89,6 +160,23 @@ state Site {
 
 mutation ToggleMenu on Site {
   apply { menu_open: !$menu_open }
+}
+
+task RunHero on Site {
+  browser.run_grapheme(source: $hero_source, args: "")
+  apply { hero: $current, hero_runs: $hero_runs + 1 }
+}
+
+task RunRefusal on Site {
+  browser.run_grapheme(source: $refusal_source, args: "")
+  apply { refusal: $current, refusal_runs: $refusal_runs + 1 }
+}
+
+task Init on Site {
+  browser.run_grapheme(source: $hero_source, args: "")
+  apply { hero: $current, hero_runs: $hero_runs + 1 }
+  browser.run_grapheme(source: $refusal_source, args: "")
+  apply { refusal: $current, refusal_runs: $refusal_runs + 1 }
 }
 
 view LinkList(heading: String, items: [LinkItem]) {
@@ -159,7 +247,7 @@ view SiteNav on Site {
         max: { width: 76rem }
         margin: { x: auto }
       }
-      brand: Link(href: "https://grapheme-lang.org/", label: "grapheme home") {
+      brand: Link(href: "/", label: "grapheme home") {
         style { decoration: none }
         row: Row {
           style { gap: 0.55rem, align: center }
@@ -277,10 +365,10 @@ view Hero on Site {
     }
     cta: Row {
       style { gap: 1.4rem, align: center, wrap: true }
-      play: Link(label: "Open the playground", href: "https://grapheme-lang.org/playground") {
+      play: Link(label: "Open the playground", href: "/playground") {
         style PrimaryLink
       }
-      quiet: Link(label: "Install the CLI →", href: "https://grapheme-lang.org/docs/quickstart") {
+      quiet: Link(label: "Install the CLI →", href: "/docs/quickstart") {
         style NavLink
         style { size: 0.92rem }
       }
@@ -302,61 +390,122 @@ view ReleaseRun on Site {
       source: CodeBlock(
         title: "release.gr",
         language: "grapheme",
-        code: "import core from \"grapheme/core\"
-
-struct Release {
-  service: String
-  step: Float
-  status: String
-}
-
-glyph Main { Rollout }
-
-query Rollout on Any -> Release {
-  Release { service: \"checkout\", step: 0.0, status: \"ramping\" }
-  |> Ramp
-}
-
-iterator Ramp on Release -> Release @core_default @loop(max: 10, merge: \"replace\") {
-  match $state.status {
-    case complete => return
-    default => Advance
-  }
-}
-
-mutation Advance on Release -> Release @core_default {
-  inc_field(field: \"step\")
-  |> if $state.step >= 3.0 then set { status: \"complete\" } else set { status: \"ramping\" }
-}
-"
+        code: hero_source
       ) {
         style { width: fill, fill: SiteTheme.panel, radius: 0 }
       }
-      trace: Column {
+      run: Column {
         style {
-          width: 22rem
+          width: 24rem
           below(760) { width: fill }
           fill: SiteTheme.panel_well
-          padding: 1.1rem
-          gap: 0.75rem
+          align: stretch
+          gap: 0
         }
         head: Row {
-          style { width: fill, justify: space_between, align: center }
-          status: Text(content: "ok", role: "label") {
-            style { font: FONT_MONO, size: 0.7rem, weight: medium, letter_spacing: 0.06, color: SiteTheme.trace_ok }
+          style {
+            width: fill
+            justify: space_between
+            align: center
+            gap: 0.75rem
+            wrap: true
+            padding: { x: 1.1rem, y: 0.55rem }
+            border: { width: 1, color: SiteTheme.panel_line }
           }
-          meta: Text(content: "15 steps", role: "caption") {
+          status: Text(content: hero.status_label, role: "label") {
+            style {
+              font: FONT_MONO
+              size: 0.7rem
+              weight: medium
+              letter_spacing: 0.06
+              color: if hero.ok then SiteTheme.trace_ok else SiteTheme.trace_warn
+            }
+          }
+          meta: Text(content: hero.steps_summary, role: "caption") {
             style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_meta }
           }
         }
-        label: Text(content: "Final state", role: "overline") {
-          style { font: FONT_MONO, size: 0.66rem, color: SiteTheme.trace_dim, letter_spacing: 0.08, transform: uppercase }
+        trace: Column(label: "execution trace") {
+          style {
+            width: fill
+            align: stretch
+            padding: { top: 0.55rem, bottom: 0.45rem }
+            gap: 0.12rem
+          }
+          for step in hero.tail_steps key step.id {
+            row: Row {
+              style {
+                width: fill
+                align: center
+                justify: space_between
+                gap: 0.75rem
+                padding: { x: 1.1rem, y: 0.08rem }
+              }
+              left: Row {
+                style { gap: 0.75rem, align: center }
+                idx: Text(content: step.num, role: "code") {
+                  style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_dim }
+                }
+                fn_name: Text(content: step.function_name, role: "code") {
+                  style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_ink }
+                }
+              }
+              op: Text(content: step.op, role: "code") {
+                style {
+                  font: FONT_MONO
+                  size: 0.74rem
+                  color: if step.ok then SiteTheme.trace_meta else SiteTheme.trace_warn
+                }
+              }
+            }
+          }
         }
-        result: Text(content: "{\n  \"service\": \"checkout\",\n  \"status\": \"complete\",\n  \"step\": 3\n}", role: "code") {
-          style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_ink, whitespace: pre }
+        state_box: Column {
+          style {
+            width: fill
+            align: stretch
+            padding: { top: 0.75rem, bottom: 0.9rem, x: 1.1rem }
+            gap: 0.4rem
+            border: { width: 1, color: SiteTheme.panel_line }
+          }
+          label: Text(content: if hero.ok then "Final state" else "Runtime", role: "overline") {
+            style { font: FONT_MONO, size: 0.66rem, color: SiteTheme.trace_dim, letter_spacing: 0.08, transform: uppercase }
+          }
+          if hero.ok {
+            result: Text(content: hero.final_state, role: "code") {
+              style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_ink, whitespace: pre }
+            }
+          }
+          if !hero.ok {
+            err: Text(content: hero.message, role: "code") {
+              style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_warn, whitespace: pre_wrap }
+            }
+          }
         }
-        edit: Link(label: "edit in playground →", href: "https://grapheme-lang.org/playground?example=rollout") {
-          style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+        foot: Row {
+          style {
+            width: fill
+            justify: space_between
+            align: center
+            wrap: true
+            gap: 0.5rem
+            padding: { x: 1.1rem, y: 0.55rem }
+          }
+          if hero.artifact_id != "" {
+            artifact: Text(content: "artifact " + hero.artifact_id, role: "code") {
+              style { font: FONT_MONO, size: 0.68rem, color: SiteTheme.trace_meta }
+            }
+          }
+          actions: Row {
+            style { gap: 1.1rem, align: center }
+            rerun: Button(label: "run again", variant: "quiet") {
+              on click: RunHero
+              style RunActionBtn
+            }
+            edit: Link(label: "edit in playground →", href: "/playground?example=rollout") {
+              style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+            }
+          }
         }
       }
     }
@@ -407,22 +556,93 @@ view Refusal on Site {
         source: CodeBlock(
           title: "needs-http.gr",
           language: "grapheme",
-          code: "import http from \"grapheme/http\"
-
-query NeedsHttp {
-  http.get(url: \"https://example.com\")
-}
-"
+          code: refusal_source
         ) {
           style { width: fill, fill: SiteTheme.panel, radius: 0 }
         }
-        trace: Column {
-          style { width: fill, fill: SiteTheme.panel_well, padding: 1.1rem, gap: 0.6rem }
-          status: Text(content: "refused · step 01", role: "label") {
-            style { font: FONT_MONO, size: 0.7rem, weight: medium, letter_spacing: 0.06, color: SiteTheme.trace_warn }
+        well: Column {
+          style { width: fill, align: stretch, fill: SiteTheme.panel_well, gap: 0 }
+          head: Row {
+            style {
+              width: fill
+              justify: space_between
+              align: center
+              gap: 0.75rem
+              padding: { x: 1.1rem, y: 0.55rem }
+              border: { width: 1, color: SiteTheme.panel_line }
+            }
+            status: Text(content: refusal.status_label, role: "label") {
+              style { font: FONT_MONO, size: 0.7rem, weight: medium, letter_spacing: 0.06, color: SiteTheme.trace_warn }
+            }
+            meta: Text(content: refusal.steps_summary, role: "caption") {
+              style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_meta }
+            }
           }
-          message: Text(content: "capability 'http.get' is outside the Wasm stdlib profile; host must provide grapheme.runtime.host.v1::call.capability", role: "code") {
-            style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_warn, whitespace: pre_wrap }
+          trace: Column(label: "refusal trace") {
+            style { width: fill, align: stretch, padding: { top: 0.55rem, bottom: 0.45rem } }
+            for step in refusal.tail_steps key step.id {
+              row: Row {
+                style {
+                  width: fill
+                  align: center
+                  justify: space_between
+                  gap: 0.75rem
+                  padding: { x: 1.1rem, y: 0.08rem }
+                }
+                left: Row {
+                  style { gap: 0.75rem, align: center }
+                  idx: Text(content: step.num, role: "code") {
+                    style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_dim }
+                  }
+                  fn_name: Text(content: step.function_name, role: "code") {
+                    style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_ink }
+                  }
+                }
+                op: Text(content: step.op, role: "code") {
+                  style { font: FONT_MONO, size: 0.74rem, color: SiteTheme.trace_warn }
+                }
+              }
+            }
+          }
+          state_box: Column {
+            style {
+              width: fill
+              align: stretch
+              padding: { top: 0.75rem, bottom: 0.9rem, x: 1.1rem }
+              gap: 0.4rem
+              border: { width: 1, color: SiteTheme.panel_line }
+            }
+            label: Text(content: "Runtime", role: "overline") {
+              style { font: FONT_MONO, size: 0.66rem, color: SiteTheme.trace_dim, letter_spacing: 0.08, transform: uppercase }
+            }
+            message: Text(content: refusal.message, role: "code") {
+              style { font: FONT_MONO, size: 0.78rem, line_height: 1.55, color: SiteTheme.trace_warn, whitespace: pre_wrap }
+            }
+          }
+          foot: Row {
+            style {
+              width: fill
+              justify: space_between
+              align: center
+              wrap: true
+              gap: 0.5rem
+              padding: { x: 1.1rem, y: 0.55rem }
+            }
+            if refusal.artifact_id != "" {
+              artifact: Text(content: "artifact " + refusal.artifact_id, role: "code") {
+                style { font: FONT_MONO, size: 0.68rem, color: SiteTheme.trace_meta }
+              }
+            }
+            actions: Row {
+              style { gap: 1.1rem, align: center }
+              rerun: Button(label: "run again", variant: "quiet") {
+                on click: RunRefusal
+                style RunActionBtn
+              }
+              edit: Link(label: "edit in playground →", href: "/playground?example=policy") {
+                style { font: FONT_MONO, size: 0.7rem, color: SiteTheme.trace_ink, decoration: none, hover { color: SiteTheme.trace_ok } }
+              }
+            }
           }
         }
       }
@@ -456,7 +676,7 @@ view NextStep on Site {
           max: { width: 30ch }
         }
       }
-      play: Link(label: "Open the playground", href: "https://grapheme-lang.org/playground?example=rollout") {
+      play: Link(label: "Open the playground", href: "/playground?example=rollout") {
         style PrimaryLink
       }
       install: Column {
@@ -467,7 +687,7 @@ view NextStep on Site {
         command: Text(content: "cargo install --git https://github.com/entasislabs/grapheme.git grapheme-cli --bin grapheme", role: "code") {
           style { font: FONT_MONO, size: 0.78rem, color: SiteTheme.ink, whitespace: pre_wrap }
         }
-        docs: Link(label: "Quickstart →", href: "https://grapheme-lang.org/docs/quickstart") {
+        docs: Link(label: "Quickstart →", href: "/docs/quickstart") {
           style { size: 0.85rem, weight: medium, color: SiteTheme.ink, decoration: none }
         }
       }
@@ -510,7 +730,7 @@ view SiteFoot on Site {
       tools_col: LinkList(heading: "Use", items: tools)
       design_col: LinkList(heading: "Design", items: design)
     }
-    fine: Text(content: "v0.7 · the playground runs grapheme-wasm in your browser; no server.", role: "caption") {
+    fine: Text(content: "v0.13 · the playground runs grapheme-wasm in your browser; no server.", role: "caption") {
       style { size: 0.78rem, color: SiteTheme.ink_muted, opacity: 0.8 }
     }
   }
@@ -542,5 +762,6 @@ view LandingView on Site {
 }
 
 glyph LandingApp on Site theme SiteTheme {
+  expose ToggleMenu, Init, RunHero, RunRefusal
   LandingView
 }

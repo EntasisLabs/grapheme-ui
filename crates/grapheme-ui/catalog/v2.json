@@ -131,6 +131,28 @@
       "events": []
     },
     {
+      "name": "CodeEditor",
+      "role": "textbox",
+      "content": false,
+      "children": false,
+      "props": [
+        { "name": "value", "type": "Text" },
+        { "name": "language", "type": "String" },
+        { "name": "placeholder", "type": "String" },
+        { "name": "label", "type": "String" }
+      ],
+      "events": [
+        {
+          "name": "change",
+          "payload": [{ "name": "value", "type": "String" }]
+        },
+        {
+          "name": "submit",
+          "payload": []
+        }
+      ]
+    },
+    {
       "name": "Image",
       "role": "image",
       "content": false,

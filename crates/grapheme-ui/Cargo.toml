@@ -34,6 +34,7 @@ capture = ["dep:rndr_render", "rndr_render/observe", "dep:png"]
 [dependencies]
 grapheme-sdk = { workspace = true }
 grapheme-runtime = { workspace = true }
+grapheme-stdlib = { workspace = true }
 grapheme-artifact = { workspace = true }
 rndr_core = { workspace = true }
 rndr_ui = { workspace = true }
@@ -70,6 +71,10 @@ required-features = ["html"]
 
 [[test]]
 name = "site_landing"
+required-features = ["html"]
+
+[[test]]
+name = "site_playground"
 required-features = ["html"]
 
 [[test]]

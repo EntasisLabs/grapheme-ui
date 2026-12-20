@@ -422,7 +422,7 @@ fn fallback_role(kind: &str) -> &'static str {
     match kind {
         "Button" => "button",
         "Text" => "text",
-        "TextField" => "textbox",
+        "TextField" | "CodeEditor" => "textbox",
         "Spacer" => "presentation",
         "Divider" => "separator",
         "Link" => "link",
@@ -485,6 +485,7 @@ fn apply_style(
             | "Spacer"
             | "Text"
             | "TextField"
+            | "CodeEditor"
             | "Divider"
             | "Scroll"
             | "Markdown"
@@ -578,6 +579,13 @@ pub(crate) fn builtin_adapters() -> Vec<ElementAdapter> {
             registry::layout_element("TextField"),
             project_text_field,
             update_text_field,
+            vec![registry::route("TextChanged", "change", drain_text_changed)],
+            evict_noop,
+        ),
+        adapter(
+            registry::layout_element("CodeEditor"),
+            project_code_editor,
+            update_code_editor,
             vec![registry::route("TextChanged", "change", drain_text_changed)],
             evict_noop,
         ),
@@ -882,6 +890,71 @@ fn text_field_layout() -> Layout {
         padding: 4.0,
         ..Layout::column()
     }
+}
+
+fn project_code_editor(
+    ctx: &mut ProjectCtx<'_>,
+    parent: Entity,
+    node: &dyn ViewNode,
+) -> Result<Projected, ViewError> {
+    let layout = Layout {
+        width: Size::Fill,
+        height: Size::Hug,
+        min_width: 240.0,
+        min_height: 120.0,
+        padding: 10.0,
+        ..Layout::column()
+    };
+    let entity = ctx.world.spawn((
+        layout,
+        Label::new(label_of(node, "value").unwrap_or_default()),
+        TextField,
+        Focusable,
+        CapturesKeys,
+        Border {
+            color: Color::rgb(0.45, 0.48, 0.55),
+            width: 1.0,
+        },
+    ));
+    set_parent(ctx.world, entity, parent);
+    finish_code_editor(ctx, entity, node);
+    Ok(leaf(entity))
+}
+
+fn update_code_editor(
+    ctx: &mut ProjectCtx<'_>,
+    entity: Entity,
+    node: &dyn ViewNode,
+) -> Result<(), ViewError> {
+    if let Some(label) = ctx.world.get_mut::<Label>(entity) {
+        label.text = label_of(node, "value").unwrap_or_default();
+    }
+    finish_code_editor(ctx, entity, node);
+    Ok(())
+}
+
+fn finish_code_editor(ctx: &mut ProjectCtx<'_>, entity: Entity, node: &dyn ViewNode) {
+    let placeholder = match node.prop("placeholder") {
+        Some(PropSlot::Text(text)) => text.to_string(),
+        _ => String::new(),
+    };
+    if placeholder.is_empty() {
+        ctx.world.remove::<Placeholder>(entity);
+    } else {
+        ctx.world.insert(entity, Placeholder::new(placeholder));
+    }
+    let name = match node.prop("label") {
+        Some(PropSlot::Text(text)) if !text.trim().is_empty() => text.to_string(),
+        _ => "Code editor".to_string(),
+    };
+    ctx.world.insert(
+        entity,
+        Semantics {
+            name: Some(name),
+            description: String::new(),
+            readonly: false,
+        },
+    );
 }
 
 /// Put `order` first in `parent`'s child list. Children not in `order`

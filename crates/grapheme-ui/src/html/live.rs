@@ -6,14 +6,17 @@
 //! Nothing here opens a window or asks for WebGPU.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use grapheme_runtime::{AppSnapshot, ViewAction};
 use grapheme_sdk::GraphemeStoreSession;
+use serde_json::Value as JsonValue;
 
 use super::dom::{DomEvent, DomPatch, HtmlDom, diff_fragments};
 use super::emit;
-use super::session::open_session;
+use super::session::{open_session, open_session_with_effects};
 use super::{HtmlCatalog, HtmlError, RenderOptions};
+use crate::browser::BrowserEffects;
 use crate::theme::ThemeBook;
 
 /// Headless session that keeps a mounted UI glyph and the HTML it last rendered.
@@ -56,6 +59,30 @@ impl HtmlSession {
         options: &RenderOptions,
     ) -> Result<Self, HtmlError> {
         let mounted = open_session(source, path, glyph).map_err(HtmlError::Load)?;
+        Self::from_mounted(mounted, options)
+    }
+
+    /// [`Self::open_with`] backed by a host [`BrowserEffects`] implementation.
+    ///
+    /// # Errors
+    ///
+    /// A compile error, an ambiguous glyph, or a rejected `style` block.
+    pub fn open_with_effects(
+        source: &str,
+        path: Option<&Path>,
+        glyph: Option<&str>,
+        options: &RenderOptions,
+        effects: Arc<dyn BrowserEffects>,
+    ) -> Result<Self, HtmlError> {
+        let mounted =
+            open_session_with_effects(source, path, glyph, effects).map_err(HtmlError::Load)?;
+        Self::from_mounted(mounted, options)
+    }
+
+    fn from_mounted(
+        mounted: super::session::Mounted,
+        options: &RenderOptions,
+    ) -> Result<Self, HtmlError> {
         let themes = mounted.themes;
         let (body, rules, _) = emit::render(
             &mounted.snapshot.tree,
@@ -127,6 +154,47 @@ impl HtmlSession {
     /// be rendered.
     pub fn dispatch(&mut self, event: &DomEvent) -> Result<Vec<DomPatch>, HtmlError> {
         self.invoke(event)?;
+        self.refresh_patches()
+    }
+
+    /// Invoke a named store mutation or task and return the resulting DOM patches.
+    ///
+    /// # Errors
+    ///
+    /// The mutation or task does not exist, fails during execution, or the new
+    /// tree cannot be rendered.
+    pub fn invoke_named(
+        &mut self,
+        name: &str,
+        payload: Option<JsonValue>,
+    ) -> Result<Vec<DomPatch>, HtmlError> {
+        self.session
+            .invoke(name, payload)
+            .map_err(|err| HtmlError::Session(err.to_string()))?;
+        self.refresh_patches()
+    }
+
+    /// Invoke a named store mutation or task when declared on the store, or
+    /// return an empty patch list if the program does not declare `name`.
+    ///
+    /// Used by browser hydration to trigger an optional `task Init` on mount.
+    ///
+    /// # Errors
+    ///
+    /// Execution failed after `name` was found, or the new tree cannot be rendered.
+    pub fn invoke_if_present(
+        &mut self,
+        name: &str,
+        payload: Option<JsonValue>,
+    ) -> Result<Vec<DomPatch>, HtmlError> {
+        match self.session.invoke(name, payload) {
+            Ok(_) => self.refresh_patches(),
+            Err(err) if is_undeclared_target(&err, name) => Ok(Vec::new()),
+            Err(err) => Err(HtmlError::Session(err.to_string())),
+        }
+    }
+
+    fn refresh_patches(&mut self) -> Result<Vec<DomPatch>, HtmlError> {
         self.snapshot = self
             .session
             .app_snapshot()
@@ -196,6 +264,11 @@ impl HtmlSession {
 
 fn is_stale(err: &grapheme_sdk::GraphemeSdkError) -> bool {
     err.to_string().contains("stale_action")
+}
+
+fn is_undeclared_target(err: &grapheme_sdk::GraphemeSdkError, name: &str) -> bool {
+    err.to_string()
+        .contains(&format!("'{name}' is not declared on a state store"))
 }
 
 fn normalize_newlines(text: &str) -> String {

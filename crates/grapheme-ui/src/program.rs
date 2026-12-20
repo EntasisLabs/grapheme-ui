@@ -21,8 +21,7 @@ pub(crate) fn prepare(
     source: &str,
 ) -> Result<PreparedProgram, GraphemeSdkError> {
     let mut artifact = engine.compile_artifact(source)?;
-    let themes = ThemeBook::from_mir(&artifact.payload.mir);
-    expand::expand_views(&mut artifact.payload.mir);
+    let themes = prepare_artifact(&mut artifact);
     Ok(PreparedProgram { artifact, themes })
 }
 
@@ -39,8 +38,16 @@ pub(crate) fn open_session(
 /// Inline parameters and slots on an artifact a caller already compiled.
 ///
 /// Guest checks run on the compiler's artifact. The session sees this copy.
+/// Re-seals `integrity_hash` after the in-place MIR rewrite so tasks invoked
+/// through the runtime interpreter pass integrity verification.
 pub(crate) fn prepare_artifact(artifact: &mut ArtifactEnvelope) -> ThemeBook {
     let themes = ThemeBook::from_mir(&artifact.payload.mir);
     expand::expand_views(&mut artifact.payload.mir);
+    if let Ok(rebuilt) = grapheme_artifact::build_artifact_from_mir(
+        &artifact.payload.mir,
+        Some(&artifact.entrypoint),
+    ) {
+        artifact.integrity_hash = rebuilt.integrity_hash;
+    }
     themes
 }

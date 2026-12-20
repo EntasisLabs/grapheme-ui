@@ -34,6 +34,7 @@ web-time = "1.1"
 # pull grapheme-aot-container. rndr stays 0.9.1 from crates.io.
 grapheme-sdk = { version = "0.13.1", default-features = false, features = ["slim"] }
 grapheme-runtime = { version = "0.13.1", default-features = false }
+grapheme-stdlib = { version = "0.13.1", default-features = false, features = ["wasm"] }
 # Guest checks walk the MIR envelope (`ArtifactEnvelope`), which the SDK
 # returns but does not re-export. grapheme 0.13.1 publishes artifact 0.13.1.
 grapheme-artifact = { version = "0.13.1" }

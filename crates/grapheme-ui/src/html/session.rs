@@ -1,10 +1,14 @@
 //! Compile a `.gr` program and mount its UI glyph. No rndr world.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use grapheme_runtime::AppSnapshot;
 use grapheme_sdk::GraphemeEngine;
 
+use crate::browser::{
+    BrowserEffects, dispatch_browser_call, headless_effects, register_browser_module,
+};
 use crate::load::{Diagnostic, LoadError};
 use crate::theme::ThemeBook;
 
@@ -18,6 +22,15 @@ pub(crate) fn open_session(
     source: &str,
     path: Option<&Path>,
     glyph: Option<&str>,
+) -> Result<Mounted, LoadError> {
+    open_session_with_effects(source, path, glyph, headless_effects())
+}
+
+pub(crate) fn open_session_with_effects(
+    source: &str,
+    path: Option<&Path>,
+    glyph: Option<&str>,
+    effects: Arc<dyn BrowserEffects>,
 ) -> Result<Mounted, LoadError> {
     if let Some((line, column)) = crate::registry::retired_catalog_in_source(source) {
         return Err(LoadError {
@@ -33,6 +46,8 @@ pub(crate) fn open_session(
     let engine = GraphemeEngine::builder()
         .element_catalog(&catalog)
         .map_err(|err| one(from_sdk(&err, path)))?
+        .configure_module_registry(register_browser_module)
+        .with_capability_interceptor(move |call| dispatch_browser_call(effects.as_ref(), call))
         .build();
     let (mut session, themes) =
         crate::program::open_session(&engine, source).map_err(|err| one(from_sdk(&err, path)))?;
