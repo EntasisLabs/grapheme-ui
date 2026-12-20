@@ -5,15 +5,18 @@
 //! is the only place those names become rndr types. It does not parse Grapheme.
 
 use crate::error::GraphemeUiError;
-use grapheme_runtime::eval_tree::{StyleLength, StyleMargin, ThemePaint};
+use grapheme_runtime::eval_tree::{
+    FluidLength, FluidMarginEdge, LengthUnit, StyleLength, StyleMargin, ThemePaint,
+};
 use grapheme_runtime::{
     Color as AuthoredColor, EvalTree, PropValue, StyleEdges, StyleNumber, StylePadding, StyleSize,
     StyleSlots, StyleWeight,
 };
 use rndr_core::{
-    Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Input, Items, Justify,
-    Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Sticky, TextOverflow,
-    TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed, system_appearance,
+    Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Hidden, Input, Items,
+    Justify, Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Sticky,
+    TextOverflow, TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed,
+    system_appearance,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
 
@@ -64,7 +67,127 @@ impl Edges {
     }
 }
 
-/// Paint fields an interaction state may replace.
+/// Length that is either fixed in px or a viewport-dependent fluid expression.
+#[derive(Clone, Debug)]
+enum LengthVal {
+    Fixed(f32),
+    Fluid(FluidLength),
+}
+
+impl LengthVal {
+    fn from_fluid(length: &FluidLength) -> Result<Self, GraphemeUiError> {
+        validate_fluid(length)?;
+        if fluid_uses_viewport(length) {
+            Ok(Self::Fluid(length.clone()))
+        } else {
+            Ok(Self::Fixed(
+                eval_fluid_f64(length, (800.0, 600.0)).max(0.0) as f32
+            ))
+        }
+    }
+
+    fn resolve(&self, viewport: (f32, f32)) -> f32 {
+        match self {
+            Self::Fixed(px) => *px,
+            Self::Fluid(expr) => eval_fluid_f64(expr, viewport).max(0.0) as f32,
+        }
+    }
+
+    fn is_viewport_dependent(&self) -> bool {
+        matches!(self, Self::Fluid(_))
+    }
+}
+
+/// Authored box size that may contain a viewport-dependent fluid length.
+#[derive(Clone, Debug)]
+enum SizeVal {
+    Fill,
+    Hug,
+    Length(LengthVal),
+}
+
+impl SizeVal {
+    fn resolve(&self, viewport: (f32, f32)) -> Size {
+        match self {
+            Self::Fill => Size::Fill,
+            Self::Hug => Size::Hug,
+            Self::Length(len) => Size::Px(len.resolve(viewport)),
+        }
+    }
+
+    fn is_viewport_dependent(&self) -> bool {
+        matches!(self, Self::Length(len) if len.is_viewport_dependent())
+    }
+}
+
+/// Authored padding edges that may contain viewport-dependent fluid lengths.
+#[derive(Clone, Debug)]
+struct EdgesVal {
+    top: LengthVal,
+    right: LengthVal,
+    bottom: LengthVal,
+    left: LengthVal,
+}
+
+impl EdgesVal {
+    fn resolve(&self, viewport: (f32, f32)) -> Edges {
+        Edges {
+            top: self.top.resolve(viewport),
+            right: self.right.resolve(viewport),
+            bottom: self.bottom.resolve(viewport),
+            left: self.left.resolve(viewport),
+        }
+    }
+
+    fn is_viewport_dependent(&self) -> bool {
+        self.top.is_viewport_dependent()
+            || self.right.is_viewport_dependent()
+            || self.bottom.is_viewport_dependent()
+            || self.left.is_viewport_dependent()
+    }
+}
+
+/// Authored `line_height`: float is a ratio, integer is px.
+#[derive(Clone, Copy, Debug)]
+enum LineHeight {
+    Ratio(f32),
+    Px(f32),
+}
+
+/// Authored paint fields an interaction state may replace.
+#[derive(Clone, Debug, Default)]
+struct PaintVal {
+    fill: Option<StyleColor>,
+    ink: Option<StyleColor>,
+    font_size: Option<LengthVal>,
+    weight: Option<u16>,
+}
+
+impl PaintVal {
+    fn resolve(&self, viewport: (f32, f32)) -> Paint {
+        Paint {
+            fill: self.fill,
+            ink: self.ink,
+            font_size: self.font_size.as_ref().map(|size| size.resolve(viewport)),
+            weight: self.weight,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.fill.is_none()
+            && self.ink.is_none()
+            && self.font_size.is_none()
+            && self.weight.is_none()
+    }
+
+    fn is_viewport_dependent(&self) -> bool {
+        self.font_size
+            .as_ref()
+            .is_some_and(LengthVal::is_viewport_dependent)
+    }
+}
+
+/// Paint fields resolved for the current viewport.
 #[derive(Clone, Copy, Debug, Default)]
 struct Paint {
     fill: Option<StyleColor>,
@@ -94,6 +217,48 @@ impl Paint {
 /// One element's style after the compiler has checked it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Style {
+    width: Option<SizeVal>,
+    height: Option<SizeVal>,
+    min_width: Option<LengthVal>,
+    min_height: Option<LengthVal>,
+    max_width: Option<LengthVal>,
+    max_height: Option<LengthVal>,
+    padding: Option<EdgesVal>,
+    gap: Option<LengthVal>,
+    align: Option<Items>,
+    justify: Option<Justify>,
+    paint: PaintVal,
+    hover: Option<PaintVal>,
+    pressed: Option<PaintVal>,
+    focused: Option<PaintVal>,
+    disabled: Option<PaintVal>,
+    direction: Option<Axis>,
+    wrap: Option<bool>,
+    visible: Option<bool>,
+    /// `position: sticky` inset. `None` leaves the element in flow.
+    sticky_top: Option<LengthVal>,
+    radius: Option<LengthVal>,
+    border_width: Option<LengthVal>,
+    border_color: Option<StyleColor>,
+    opacity: Option<f32>,
+    /// Horizontal `auto` margins center on the cross axis.
+    margin_x_auto: bool,
+    font: Option<String>,
+    /// Authored `line_height`, resolved against the active font size.
+    line_height: Option<LineHeight>,
+    /// Role's line-box ratio when `size` is set and `line_height` is omitted.
+    default_line_ratio: Option<f32>,
+    /// Extra advance in ems.
+    letter_spacing_em: Option<f32>,
+    transform: Option<TextCase>,
+    whitespace: Option<WhiteSpace>,
+    decoration: Option<TextDecoration>,
+    below: Vec<Break>,
+}
+
+/// One element's style resolved for the current viewport.
+#[derive(Clone, Debug, Default)]
+struct ResolvedStyle {
     width: Option<Size>,
     height: Option<Size>,
     min_width: Option<f32>,
@@ -111,23 +276,28 @@ pub(crate) struct Style {
     disabled: Option<Paint>,
     direction: Option<Axis>,
     wrap: Option<bool>,
-    /// `position: sticky` inset. `None` leaves the element in flow.
+    visible: Option<bool>,
     sticky_top: Option<f32>,
     radius: Option<f32>,
     border_width: Option<f32>,
     border_color: Option<StyleColor>,
     opacity: Option<f32>,
-    /// Horizontal `auto` margins center on the cross axis.
     margin_x_auto: bool,
     font: Option<String>,
-    /// Line box as a multiple of the font size.
     line_ratio: Option<f32>,
-    /// Extra advance in ems.
     letter_spacing_em: Option<f32>,
-    transform: Option<TextCase>,
     whitespace: Option<WhiteSpace>,
     decoration: Option<TextDecoration>,
-    below: Vec<Break>,
+}
+
+impl ResolvedStyle {
+    fn paints_button(&self) -> bool {
+        !self.paint.is_empty()
+            || self.hover.is_some()
+            || self.pressed.is_some()
+            || self.focused.is_some()
+            || self.disabled.is_some()
+    }
 }
 
 /// `transform` on text.
@@ -162,17 +332,21 @@ struct Break {
     style: Style,
 }
 
-/// Sizes captured the first time a breakpoint overrides them.
+/// Sizes captured the first time a style or breakpoint overrides them.
 #[derive(Clone, Copy, Debug, Default)]
 struct RestLayout {
     axis: Option<Axis>,
     width: Option<Size>,
     height: Option<Size>,
+    min_width: Option<f32>,
+    min_height: Option<f32>,
+    gap: Option<f32>,
+    padding: Option<f32>,
 }
 
 impl rndr_core::Component for RestLayout {}
 
-/// Authored style, reapplied when the viewport width changes.
+/// Authored style, reapplied when the viewport width or height changes.
 #[derive(Clone, Debug)]
 struct AuthoredStyle(Style);
 impl rndr_core::Component for AuthoredStyle {}
@@ -194,6 +368,73 @@ impl Style {
             || self.pressed.is_some()
             || self.focused.is_some()
             || self.disabled.is_some()
+    }
+
+    fn has_viewport_length(&self) -> bool {
+        self.width
+            .as_ref()
+            .is_some_and(SizeVal::is_viewport_dependent)
+            || self
+                .height
+                .as_ref()
+                .is_some_and(SizeVal::is_viewport_dependent)
+            || self
+                .min_width
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .min_height
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .max_width
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .max_height
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .padding
+                .as_ref()
+                .is_some_and(EdgesVal::is_viewport_dependent)
+            || self
+                .gap
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .sticky_top
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .radius
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self
+                .border_width
+                .as_ref()
+                .is_some_and(LengthVal::is_viewport_dependent)
+            || self.paint.is_viewport_dependent()
+            || self
+                .hover
+                .as_ref()
+                .is_some_and(PaintVal::is_viewport_dependent)
+            || self
+                .pressed
+                .as_ref()
+                .is_some_and(PaintVal::is_viewport_dependent)
+            || self
+                .focused
+                .as_ref()
+                .is_some_and(PaintVal::is_viewport_dependent)
+            || self
+                .disabled
+                .as_ref()
+                .is_some_and(PaintVal::is_viewport_dependent)
+    }
+
+    fn depends_on_viewport(&self) -> bool {
+        !self.below.is_empty() || self.has_viewport_length()
     }
 }
 
@@ -230,14 +471,17 @@ pub(crate) fn install(app: &mut App) {
     }
     app.world_mut().insert_resource(StyleSystemsInstalled);
     app.add_system_front(Schedule::Layout, follow_appearance);
-    app.add_system(Schedule::Layout, apply_authored_style);
     app.add_system(Schedule::Layout, apply_breakpoints);
+    app.add_system(Schedule::Layout, apply_authored_style);
 }
 
 pub(crate) fn sync_box(world: &mut World, entity: Entity, style: &Style) {
     world.insert(entity, AuthoredStyle(style.clone()));
-    let style_owned = active_style(style, viewport_width(world));
-    let style = &style_owned;
+    let resolved = resolve_style(style, viewport_size(world));
+    apply_box(world, entity, &resolved, style);
+}
+
+fn apply_box(world: &mut World, entity: Entity, style: &ResolvedStyle, full: &Style) {
     remember_rest(world, entity, style);
     if let Some(layout) = world.get_mut::<Layout>(entity) {
         if let Some(gap) = style.gap {
@@ -313,10 +557,10 @@ pub(crate) fn sync_box(world: &mut World, entity: Entity, style: &Style) {
             );
         }
     }
-    apply_extras(world, entity, style);
+    apply_extras(world, entity, style, full);
 }
 
-fn remember_rest(world: &mut World, entity: Entity, style: &Style) {
+fn remember_rest(world: &mut World, entity: Entity, style: &ResolvedStyle) {
     let mut rest = world.get::<RestLayout>(entity).copied().unwrap_or_default();
     if let Some(layout) = world.get::<Layout>(entity).copied() {
         if style.direction.is_some() && rest.axis.is_none() {
@@ -328,8 +572,27 @@ fn remember_rest(world: &mut World, entity: Entity, style: &Style) {
         if style.height.is_some() && rest.height.is_none() {
             rest.height = Some(layout.height);
         }
+        if style.min_width.is_some() && rest.min_width.is_none() {
+            rest.min_width = Some(layout.min_width);
+        }
+        if style.min_height.is_some() && rest.min_height.is_none() {
+            rest.min_height = Some(layout.min_height);
+        }
+        if style.gap.is_some() && rest.gap.is_none() {
+            rest.gap = Some(layout.gap);
+        }
+        if style.padding.is_some() && rest.padding.is_none() {
+            rest.padding = Some(layout.padding);
+        }
     }
-    if rest.axis.is_some() || rest.width.is_some() || rest.height.is_some() {
+    if rest.axis.is_some()
+        || rest.width.is_some()
+        || rest.height.is_some()
+        || rest.min_width.is_some()
+        || rest.min_height.is_some()
+        || rest.gap.is_some()
+        || rest.padding.is_some()
+    {
         world.insert(entity, rest);
     }
 }
@@ -338,34 +601,67 @@ fn mentions(style: &Style, prop: fn(&Style) -> bool) -> bool {
     prop(style) || style.below.iter().any(|item| prop(&item.style))
 }
 
-fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
+fn apply_extras(world: &mut World, entity: Entity, style: &ResolvedStyle, full: &Style) {
     // `style` is the breakpoint that is active now. A widget may already
     // have placed Radius, Border, or AlignSelf. Only touch those when the
     // program sets the matching key, including inside `below()`.
-    let full = world
-        .get::<AuthoredStyle>(entity)
-        .map(|authored| authored.0.clone())
-        .unwrap_or_else(|| style.clone());
+    let rest = world.get::<RestLayout>(entity).copied().unwrap_or_default();
     if let Some(direction) = style.direction {
         if let Some(layout) = world.get_mut::<Layout>(entity) {
             layout.axis = direction;
         }
-    } else if let Some(axis) = world.get::<RestLayout>(entity).and_then(|rest| rest.axis)
+    } else if let Some(axis) = rest.axis
         && let Some(layout) = world.get_mut::<Layout>(entity)
     {
         layout.axis = axis;
     }
     if style.width.is_none()
-        && let Some(width) = world.get::<RestLayout>(entity).and_then(|rest| rest.width)
+        && let Some(width) = rest.width
         && let Some(layout) = world.get_mut::<Layout>(entity)
     {
         layout.width = width;
     }
     if style.height.is_none()
-        && let Some(height) = world.get::<RestLayout>(entity).and_then(|rest| rest.height)
+        && let Some(height) = rest.height
         && let Some(layout) = world.get_mut::<Layout>(entity)
     {
         layout.height = height;
+    }
+    if style.min_width.is_none()
+        && let Some(min_width) = rest.min_width
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.min_width = min_width;
+    }
+    if style.min_height.is_none()
+        && let Some(min_height) = rest.min_height
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.min_height = min_height;
+    }
+    if style.gap.is_none()
+        && let Some(gap) = rest.gap
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.gap = gap;
+    }
+    if style.padding.is_none()
+        && let Some(padding) = rest.padding
+        && let Some(layout) = world.get_mut::<Layout>(entity)
+    {
+        layout.padding = padding;
+    }
+    match style.visible {
+        Some(false) => world.insert(entity, Hidden),
+        Some(true) => {
+            if world.has::<Hidden>(entity) {
+                world.remove::<Hidden>(entity);
+            }
+        }
+        None if mentions(full, |item| item.visible.is_some()) && world.has::<Hidden>(entity) => {
+            world.remove::<Hidden>(entity);
+        }
+        None => {}
     }
     match style.wrap {
         Some(true) => world.insert(
@@ -379,23 +675,21 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
                 world.remove::<Wrap>(entity);
             }
         }
-        None if mentions(&full, |item| item.wrap.is_some()) && world.has::<Wrap>(entity) => {
+        None if mentions(full, |item| item.wrap.is_some()) && world.has::<Wrap>(entity) => {
             world.remove::<Wrap>(entity);
         }
         None => {}
     }
     match style.sticky_top {
         Some(top) => world.insert(entity, Sticky::top(top)),
-        None if mentions(&full, |item| item.sticky_top.is_some())
-            && world.has::<Sticky>(entity) =>
-        {
+        None if mentions(full, |item| item.sticky_top.is_some()) && world.has::<Sticky>(entity) => {
             world.remove::<Sticky>(entity);
         }
         None => {}
     }
     match style.radius {
         Some(radius) => world.insert(entity, Radius(radius)),
-        None if mentions(&full, |item| item.radius.is_some()) && world.has::<Radius>(entity) => {
+        None if mentions(full, |item| item.radius.is_some()) && world.has::<Radius>(entity) => {
             world.remove::<Radius>(entity);
         }
         None => {}
@@ -411,21 +705,21 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
                 },
             );
         }
-        _ if mentions(&full, |item| item.border_width.is_some()) && world.has::<Border>(entity) => {
+        _ if mentions(full, |item| item.border_width.is_some()) && world.has::<Border>(entity) => {
             world.remove::<Border>(entity);
         }
         _ => {}
     }
     match style.opacity {
         Some(opacity) => world.insert(entity, Opacity(opacity)),
-        None if mentions(&full, |item| item.opacity.is_some()) && world.has::<Opacity>(entity) => {
+        None if mentions(full, |item| item.opacity.is_some()) && world.has::<Opacity>(entity) => {
             world.remove::<Opacity>(entity);
         }
         None => {}
     }
     if style.margin_x_auto {
         world.insert(entity, AlignSelf(Items::Center));
-    } else if mentions(&full, |item| item.margin_x_auto) && world.has::<AlignSelf>(entity) {
+    } else if mentions(full, |item| item.margin_x_auto) && world.has::<AlignSelf>(entity) {
         world.remove::<AlignSelf>(entity);
     }
     if let Some(decoration) = style.decoration {
@@ -433,8 +727,7 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
             entity,
             LinkUnderline(decoration == TextDecoration::Underline),
         );
-    } else if mentions(&full, |item| item.decoration.is_some())
-        && world.has::<LinkUnderline>(entity)
+    } else if mentions(full, |item| item.decoration.is_some()) && world.has::<LinkUnderline>(entity)
     {
         world.remove::<LinkUnderline>(entity);
     }
@@ -442,8 +735,11 @@ fn apply_extras(world: &mut World, entity: Entity, style: &Style) {
 
 /// Remember fill and text colour so a later theme change can recolor them.
 pub(crate) fn sync_paint(world: &mut World, entity: Entity, style: &Style) {
-    let style_owned = active_style(style, viewport_width(world));
-    let style = &style_owned;
+    let resolved = resolve_style(style, viewport_size(world));
+    apply_paint(world, entity, &resolved);
+}
+
+fn apply_paint(world: &mut World, entity: Entity, style: &ResolvedStyle) {
     remember(world, entity, style.paint.fill, true);
     remember(world, entity, style.paint.ink, false);
     if style.paint.font_size.is_some()
@@ -535,7 +831,8 @@ pub(crate) fn sync_button(
     style: &Style,
 ) {
     sync_box(world, root, style);
-    if !style.paints_button() {
+    let resolved = resolve_style(style, viewport_size(world));
+    if !resolved.paints_button() && !style.below.iter().any(|item| item.style.paints_button()) {
         if world.has::<ButtonStyle>(root) {
             world.remove::<ButtonStyle>(root);
         }
@@ -547,11 +844,11 @@ pub(crate) fn sync_button(
             face,
             label,
             enabled,
-            rest: style.paint,
-            hover: style.hover,
-            pressed: style.pressed,
-            focused: style.focused,
-            disabled: style.disabled,
+            rest: resolved.paint,
+            hover: resolved.hover,
+            pressed: resolved.pressed,
+            focused: resolved.focused,
+            disabled: resolved.disabled,
         },
     );
 }
@@ -600,11 +897,11 @@ pub(crate) fn pin_overlay(world: &mut World, children: &[Entity]) {
     }
 }
 
-fn viewport_width(world: &World) -> f32 {
+fn viewport_size(world: &World) -> (f32, f32) {
     world
         .resource::<Viewport>()
-        .map(|viewport| viewport.width)
-        .unwrap_or(800.0)
+        .map(|viewport| (viewport.width, viewport.height))
+        .unwrap_or((800.0, 600.0))
 }
 
 fn active_style(style: &Style, width: f32) -> Style {
@@ -622,12 +919,84 @@ fn active_style(style: &Style, width: f32) -> Style {
     out
 }
 
+fn resolve_style(style: &Style, viewport: (f32, f32)) -> ResolvedStyle {
+    let active = active_style(style, viewport.0);
+    let paint = active.paint.resolve(viewport);
+    let line_ratio = match active.line_height {
+        Some(LineHeight::Ratio(ratio)) => Some(ratio),
+        Some(LineHeight::Px(pixels)) => {
+            let size = paint.font_size.filter(|&size| size > 0.0).unwrap_or(16.0);
+            Some(pixels / size)
+        }
+        None if paint.font_size.is_some() => active.default_line_ratio,
+        None => None,
+    };
+    ResolvedStyle {
+        width: active.width.as_ref().map(|size| size.resolve(viewport)),
+        height: active.height.as_ref().map(|size| size.resolve(viewport)),
+        min_width: active.min_width.as_ref().map(|len| len.resolve(viewport)),
+        min_height: active.min_height.as_ref().map(|len| len.resolve(viewport)),
+        max_width: active.max_width.as_ref().map(|len| len.resolve(viewport)),
+        max_height: active.max_height.as_ref().map(|len| len.resolve(viewport)),
+        padding: active.padding.as_ref().map(|edges| edges.resolve(viewport)),
+        gap: active.gap.as_ref().map(|len| len.resolve(viewport)),
+        align: active.align,
+        justify: active.justify,
+        paint,
+        hover: active.hover.as_ref().map(|state| state.resolve(viewport)),
+        pressed: active.pressed.as_ref().map(|state| state.resolve(viewport)),
+        focused: active.focused.as_ref().map(|state| state.resolve(viewport)),
+        disabled: active
+            .disabled
+            .as_ref()
+            .map(|state| state.resolve(viewport)),
+        direction: active.direction,
+        wrap: active.wrap,
+        visible: active.visible,
+        sticky_top: active.sticky_top.as_ref().map(|len| len.resolve(viewport)),
+        radius: active.radius.as_ref().map(|len| len.resolve(viewport)),
+        border_width: active
+            .border_width
+            .as_ref()
+            .map(|len| len.resolve(viewport)),
+        border_color: active.border_color,
+        opacity: active.opacity,
+        margin_x_auto: active.margin_x_auto,
+        font: active.font,
+        line_ratio,
+        letter_spacing_em: active.letter_spacing_em,
+        whitespace: active.whitespace,
+        decoration: active.decoration,
+    }
+}
+
 fn overlay(base: &mut Style, over: &Style) {
     if over.width.is_some() {
-        base.width = over.width;
+        base.width.clone_from(&over.width);
     }
     if over.height.is_some() {
-        base.height = over.height;
+        base.height.clone_from(&over.height);
+    }
+    if over.min_width.is_some() {
+        base.min_width.clone_from(&over.min_width);
+    }
+    if over.min_height.is_some() {
+        base.min_height.clone_from(&over.min_height);
+    }
+    if over.max_width.is_some() {
+        base.max_width.clone_from(&over.max_width);
+    }
+    if over.max_height.is_some() {
+        base.max_height.clone_from(&over.max_height);
+    }
+    if over.padding.is_some() {
+        base.padding.clone_from(&over.padding);
+    }
+    if over.align.is_some() {
+        base.align = over.align;
+    }
+    if over.justify.is_some() {
+        base.justify = over.justify;
     }
     if over.direction.is_some() {
         base.direction = over.direction;
@@ -635,11 +1004,14 @@ fn overlay(base: &mut Style, over: &Style) {
     if over.wrap.is_some() {
         base.wrap = over.wrap;
     }
+    if over.visible.is_some() {
+        base.visible = over.visible;
+    }
     if over.sticky_top.is_some() {
-        base.sticky_top = over.sticky_top;
+        base.sticky_top.clone_from(&over.sticky_top);
     }
     if over.gap.is_some() {
-        base.gap = over.gap;
+        base.gap.clone_from(&over.gap);
     }
     if over.paint.fill.is_some() {
         base.paint.fill = over.paint.fill;
@@ -648,7 +1020,7 @@ fn overlay(base: &mut Style, over: &Style) {
         base.paint.ink = over.paint.ink;
     }
     if over.paint.font_size.is_some() {
-        base.paint.font_size = over.paint.font_size;
+        base.paint.font_size.clone_from(&over.paint.font_size);
     }
     if over.paint.weight.is_some() {
         base.paint.weight = over.paint.weight;
@@ -656,18 +1028,27 @@ fn overlay(base: &mut Style, over: &Style) {
     if over.font.is_some() {
         base.font.clone_from(&over.font);
     }
-    if over.line_ratio.is_some() {
-        base.line_ratio = over.line_ratio;
+    if over.line_height.is_some() {
+        base.line_height = over.line_height;
+    }
+    if over.letter_spacing_em.is_some() {
+        base.letter_spacing_em = over.letter_spacing_em;
     }
     if over.radius.is_some() {
-        base.radius = over.radius;
+        base.radius.clone_from(&over.radius);
     }
     if over.border_width.is_some() {
-        base.border_width = over.border_width;
+        base.border_width.clone_from(&over.border_width);
         base.border_color = over.border_color;
     }
     if over.opacity.is_some() {
         base.opacity = over.opacity;
+    }
+    if over.whitespace.is_some() {
+        base.whitespace = over.whitespace;
+    }
+    if over.decoration.is_some() {
+        base.decoration = over.decoration;
     }
 }
 
@@ -709,19 +1090,32 @@ fn apply_space(text: &str, whitespace: WhiteSpace) -> String {
 }
 
 fn apply_breakpoints(world: &mut World) {
-    let width = viewport_width(world);
+    let viewport = viewport_size(world);
     let styled = world.entities_with::<AuthoredStyle>();
     for entity in styled {
         let Some(style) = world.get::<AuthoredStyle>(entity).cloned() else {
             continue;
         };
-        if style.0.below.is_empty() {
+        if !style.0.depends_on_viewport() {
             continue;
         }
-        sync_box(world, entity, &style.0);
-        sync_paint(world, entity, &style.0);
+        let resolved = resolve_style(&style.0, viewport);
+        apply_box(world, entity, &resolved, &style.0);
+        if let Some(mut button) = world.get::<ButtonStyle>(entity).copied() {
+            button.rest = resolved.paint;
+            button.hover = resolved.hover;
+            button.pressed = resolved.pressed;
+            button.focused = resolved.focused;
+            button.disabled = resolved.disabled;
+            world.insert(entity, button);
+        } else {
+            apply_paint(world, entity, &resolved);
+            if world.has::<LinkUnderline>(entity) {
+                crate::content::refresh_link_ink(world, entity);
+            }
+        }
     }
-    crate::grid::refresh(world, width);
+    crate::grid::refresh(world, viewport.0);
 }
 
 fn follow_appearance(world: &mut World) {
@@ -847,36 +1241,11 @@ fn from_slots(
     themes: &crate::theme::ThemeBook,
     text_role: Option<&str>,
 ) -> Result<Style, GraphemeUiError> {
-    let mut style = Style::default();
-    if let Some(width) = slots.width {
-        style.width = Some(size_of("width", width)?);
-    }
-    if let Some(height) = slots.height {
-        style.height = Some(size_of("height", height)?);
-    }
-    if let Some(min) = slots.min {
-        let (width, height) = edges_of("min", min)?;
-        style.min_width = width;
-        style.min_height = height;
-    }
-    if let Some(max) = slots.max {
-        let (width, height) = edges_of("max", max)?;
-        style.max_width = width;
-        style.max_height = height;
-    }
-    if let Some(padding) = slots.padding {
-        style.padding = Some(padding_of(padding)?);
-    }
-    if let Some(gap) = slots.gap {
-        style.gap = Some(length_of("gap", gap)?);
-    }
-    if let Some(align) = slots.align {
-        style.align = Some(align_of(tree.resolve(align))?);
-    }
-    if let Some(justify) = slots.justify {
-        style.justify = Some(justify_of(tree.resolve(justify))?);
-    }
-    style.paint = paint_of(tree, slots, themes)?;
+    let mut style = Style {
+        default_line_ratio: Some(crate::type_scale::role_line_ratio(text_role)),
+        ..Style::default()
+    };
+    read_slot_fields(&mut style, tree, slots, themes)?;
     if let Some(hover) = &slots.hover {
         style.hover = Some(state_paint("hover", tree, hover, themes)?);
     }
@@ -889,19 +1258,9 @@ fn from_slots(
     if let Some(disabled) = &slots.disabled {
         style.disabled = Some(state_paint("disabled", tree, disabled, themes)?);
     }
-    box_fields(&mut style, tree, slots, themes, text_role)?;
     for item in &slots.below {
-        let mut over = Style {
-            paint: paint_of(tree, &item.style, themes)?,
-            ..Style::default()
-        };
-        box_fields(&mut over, tree, &item.style, themes, text_role)?;
-        if let Some(width) = item.style.width {
-            over.width = Some(size_of("width", width)?);
-        }
-        if let Some(height) = item.style.height {
-            over.height = Some(size_of("height", height)?);
-        }
+        let mut over = Style::default();
+        read_slot_fields(&mut over, tree, &item.style, themes)?;
         style.below.push(Break {
             px: item.px,
             style: over,
@@ -910,12 +1269,98 @@ fn from_slots(
     Ok(style)
 }
 
+fn read_slot_fields(
+    style: &mut Style,
+    tree: &EvalTree,
+    slots: &StyleSlots,
+    themes: &crate::theme::ThemeBook,
+) -> Result<(), GraphemeUiError> {
+    if let Some(width) = &slots.fluid.width {
+        style.width = Some(SizeVal::Length(LengthVal::from_fluid(width)?));
+    } else if let Some(width) = slots.width {
+        style.width = Some(size_of("width", width)?);
+    }
+    if let Some(height) = &slots.fluid.height {
+        style.height = Some(SizeVal::Length(LengthVal::from_fluid(height)?));
+    } else if let Some(height) = slots.height {
+        style.height = Some(size_of("height", height)?);
+    }
+    if let Some(min) = &slots.fluid.min {
+        if min.width.is_none() && min.height.is_none() {
+            return Err(GraphemeUiError::Unsupported(
+                "style property 'min' needs width, height, or both".to_string(),
+            ));
+        }
+        style.min_width = min.width.as_ref().map(LengthVal::from_fluid).transpose()?;
+        style.min_height = min.height.as_ref().map(LengthVal::from_fluid).transpose()?;
+    } else if let Some(min) = slots.min {
+        let (width, height) = edges_of("min", min)?;
+        style.min_width = width;
+        style.min_height = height;
+    }
+    if let Some(max) = &slots.fluid.max {
+        if max.width.is_none() && max.height.is_none() {
+            return Err(GraphemeUiError::Unsupported(
+                "style property 'max' needs width, height, or both".to_string(),
+            ));
+        }
+        style.max_width = max.width.as_ref().map(LengthVal::from_fluid).transpose()?;
+        style.max_height = max.height.as_ref().map(LengthVal::from_fluid).transpose()?;
+    } else if let Some(max) = slots.max {
+        let (width, height) = edges_of("max", max)?;
+        style.max_width = width;
+        style.max_height = height;
+    }
+    if let Some(padding) = &slots.fluid.padding {
+        style.padding = Some(EdgesVal {
+            top: padding
+                .top
+                .as_ref()
+                .map(LengthVal::from_fluid)
+                .transpose()?
+                .unwrap_or(LengthVal::Fixed(0.0)),
+            right: padding
+                .right
+                .as_ref()
+                .map(LengthVal::from_fluid)
+                .transpose()?
+                .unwrap_or(LengthVal::Fixed(0.0)),
+            bottom: padding
+                .bottom
+                .as_ref()
+                .map(LengthVal::from_fluid)
+                .transpose()?
+                .unwrap_or(LengthVal::Fixed(0.0)),
+            left: padding
+                .left
+                .as_ref()
+                .map(LengthVal::from_fluid)
+                .transpose()?
+                .unwrap_or(LengthVal::Fixed(0.0)),
+        });
+    } else if let Some(padding) = slots.padding {
+        style.padding = Some(padding_of(padding)?);
+    }
+    if let Some(gap) = &slots.fluid.gap {
+        style.gap = Some(LengthVal::from_fluid(gap)?);
+    } else if let Some(gap) = slots.gap {
+        style.gap = Some(LengthVal::Fixed(length_of("gap", gap)?));
+    }
+    if let Some(align) = slots.align {
+        style.align = Some(align_of(tree.resolve(align))?);
+    }
+    if let Some(justify) = slots.justify {
+        style.justify = Some(justify_of(tree.resolve(justify))?);
+    }
+    style.paint = paint_of(tree, slots, themes)?;
+    box_fields(style, tree, slots, themes)
+}
+
 fn box_fields(
     style: &mut Style,
     tree: &EvalTree,
     slots: &StyleSlots,
     themes: &crate::theme::ThemeBook,
-    text_role: Option<&str>,
 ) -> Result<(), GraphemeUiError> {
     if let Some(direction) = slots.direction {
         style.direction = Some(match tree.resolve(direction) {
@@ -931,15 +1376,24 @@ fn box_fields(
     if let Some(wrap) = slots.wrap {
         style.wrap = Some(wrap);
     }
+    if let Some(visible) = slots.visible {
+        style.visible = Some(visible);
+    }
     if let Some(position) = slots.position {
         match tree.resolve(position) {
             "static" => style.sticky_top = None,
             "sticky" => {
-                let top = slots
-                    .top
-                    .map(|top| length_of("top", top))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let top = if let Some(top) = &slots.fluid.top {
+                    LengthVal::from_fluid(top)?
+                } else {
+                    LengthVal::Fixed(
+                        slots
+                            .top
+                            .map(|top| length_of("top", top))
+                            .transpose()?
+                            .unwrap_or(0.0),
+                    )
+                };
                 style.sticky_top = Some(top);
             }
             other => {
@@ -948,14 +1402,27 @@ fn box_fields(
                 )));
             }
         }
+    } else if let Some(top) = &slots.fluid.top {
+        style.sticky_top = Some(LengthVal::from_fluid(top)?);
     } else if let Some(top) = slots.top {
-        style.sticky_top = Some(length_of("top", top)?);
+        style.sticky_top = Some(LengthVal::Fixed(length_of("top", top)?));
     }
-    if let Some(radius) = slots.radius {
-        style.radius = Some(length_of("radius", radius)?);
+    if let Some(radius) = &slots.fluid.radius {
+        style.radius = Some(LengthVal::from_fluid(radius)?);
+    } else if let Some(radius) = slots.radius {
+        style.radius = Some(LengthVal::Fixed(length_of("radius", radius)?));
     }
-    if let Some(border) = &slots.border {
-        style.border_width = Some(length_of("border", border.width)?);
+    if let Some(border) = &slots.fluid.border {
+        style.border_width = Some(LengthVal::from_fluid(&border.width)?);
+        style.border_color = Some(paint_color(
+            "border",
+            tree,
+            border.color.as_ref(),
+            border.theme.as_ref(),
+            themes,
+        )?);
+    } else if let Some(border) = &slots.border {
+        style.border_width = Some(LengthVal::Fixed(length_of("border", border.width)?));
         style.border_color = Some(paint_color(
             "border",
             tree,
@@ -973,7 +1440,10 @@ fn box_fields(
         }
         style.opacity = Some(value as f32);
     }
-    if let Some(margin) = slots.margin {
+    if let Some(margin) = &slots.fluid.margin {
+        style.margin_x_auto = matches!(margin.left, Some(FluidMarginEdge::Auto))
+            || matches!(margin.right, Some(FluidMarginEdge::Auto));
+    } else if let Some(margin) = slots.margin {
         style.margin_x_auto = matches!(margin.left, Some(StyleLength::Auto))
             || matches!(margin.right, Some(StyleLength::Auto));
         margin_padding(margin)?;
@@ -1021,23 +1491,13 @@ fn box_fields(
             }
         });
     }
-    if let Some(size) = slots.size {
-        let size = length_of("size", size)?;
-        style.paint.font_size = Some(size);
-        if slots.line_height.is_none() {
-            style.line_ratio = Some(crate::type_scale::role_line_ratio(text_role));
-        }
-    }
     if let Some(line_height) = slots.line_height {
-        style.line_ratio = Some(line_ratio_of(line_height, slots.size)?);
+        style.line_height = Some(line_height_of(line_height)?);
     }
     Ok(())
 }
 
-fn line_ratio_of(
-    line_height: StyleNumber,
-    size: Option<StyleNumber>,
-) -> Result<f32, GraphemeUiError> {
+fn line_height_of(line_height: StyleNumber) -> Result<LineHeight, GraphemeUiError> {
     match line_height {
         StyleNumber::Float(ratio) => {
             if !ratio.is_finite() || ratio <= 0.0 {
@@ -1045,7 +1505,7 @@ fn line_ratio_of(
                     "style property 'line_height' expects a ratio > 0, found {ratio}"
                 )));
             }
-            Ok(ratio as f32)
+            Ok(LineHeight::Ratio(ratio as f32))
         }
         StyleNumber::Int(pixels) => {
             if pixels <= 0 {
@@ -1053,11 +1513,7 @@ fn line_ratio_of(
                     "style property 'line_height' expects px > 0, found {pixels}"
                 )));
             }
-            let size = size
-                .map(|size| length_of("size", size))
-                .transpose()?
-                .unwrap_or(16.0);
-            Ok(pixels as f32 / size)
+            Ok(LineHeight::Px(pixels as f32))
         }
     }
 }
@@ -1080,8 +1536,8 @@ fn paint_of(
     tree: &EvalTree,
     slots: &StyleSlots,
     themes: &crate::theme::ThemeBook,
-) -> Result<Paint, GraphemeUiError> {
-    let mut paint = Paint::default();
+) -> Result<PaintVal, GraphemeUiError> {
+    let mut paint = PaintVal::default();
     if slots.fill_theme.is_some() || slots.fill.is_some() {
         paint.fill = Some(paint_color(
             "fill",
@@ -1100,8 +1556,10 @@ fn paint_of(
             themes,
         )?);
     }
-    if let Some(size) = slots.size {
-        paint.font_size = Some(length_of("size", size)?);
+    if let Some(size) = &slots.fluid.size {
+        paint.font_size = Some(LengthVal::from_fluid(size)?);
+    } else if let Some(size) = slots.size {
+        paint.font_size = Some(LengthVal::Fixed(length_of("size", size)?));
     }
     if let Some(weight) = slots.weight {
         paint.weight = Some(weight_of(tree, weight)?);
@@ -1116,7 +1574,7 @@ fn state_paint(
     tree: &EvalTree,
     slots: &StyleSlots,
     themes: &crate::theme::ThemeBook,
-) -> Result<Paint, GraphemeUiError> {
+) -> Result<PaintVal, GraphemeUiError> {
     let paint = paint_of(tree, slots, themes)?;
     if paint.is_empty() && !state_has_layout(slots) {
         return Err(GraphemeUiError::Unsupported(format!(
@@ -1128,29 +1586,133 @@ fn state_paint(
 
 fn state_has_layout(slots: &StyleSlots) -> bool {
     slots.width.is_some()
+        || slots.fluid.width.is_some()
         || slots.height.is_some()
+        || slots.fluid.height.is_some()
         || slots.gap.is_some()
+        || slots.fluid.gap.is_some()
         || slots.padding.is_some()
+        || slots.fluid.padding.is_some()
         || slots.direction.is_some()
         || slots.wrap.is_some()
+        || slots.visible.is_some()
         || slots.position.is_some()
         || slots.radius.is_some()
+        || slots.fluid.radius.is_some()
         || slots.border.is_some()
+        || slots.fluid.border.is_some()
         || slots.margin.is_some()
+        || slots.fluid.margin.is_some()
         || slots.font.is_some()
         || slots.decoration.is_some()
         || slots.opacity.is_some()
 }
 
-fn size_of(prop: &str, size: StyleSize) -> Result<Size, GraphemeUiError> {
-    match size {
-        StyleSize::Fill => Ok(Size::Fill),
-        StyleSize::Hug => Ok(Size::Hug),
-        StyleSize::Px(length) => Ok(Size::Px(length_of(prop, length)?)),
+fn validate_fluid(length: &FluidLength) -> Result<(), GraphemeUiError> {
+    match length {
+        FluidLength::Unit { value, .. } => {
+            let v = value.as_f64();
+            if !v.is_finite() {
+                return Err(GraphemeUiError::Unsupported(format!(
+                    "style length expects a finite number, found {v}"
+                )));
+            }
+            Ok(())
+        }
+        FluidLength::Clamp {
+            min,
+            preferred,
+            max,
+        } => {
+            validate_fluid(min)?;
+            validate_fluid(preferred)?;
+            validate_fluid(max)
+        }
+        FluidLength::Min(args) | FluidLength::Max(args) => {
+            for arg in args {
+                validate_fluid(arg)?;
+            }
+            Ok(())
+        }
+        FluidLength::Add { left, right } | FluidLength::Sub { left, right } => {
+            validate_fluid(left)?;
+            validate_fluid(right)
+        }
     }
 }
 
-fn edges_of(prop: &str, edges: StyleEdges) -> Result<(Option<f32>, Option<f32>), GraphemeUiError> {
+fn fluid_uses_viewport(length: &FluidLength) -> bool {
+    match length {
+        FluidLength::Unit { unit, .. } => matches!(unit, LengthUnit::Vw | LengthUnit::Vh),
+        FluidLength::Clamp {
+            min,
+            preferred,
+            max,
+        } => fluid_uses_viewport(min) || fluid_uses_viewport(preferred) || fluid_uses_viewport(max),
+        FluidLength::Min(args) | FluidLength::Max(args) => args.iter().any(fluid_uses_viewport),
+        FluidLength::Add { left, right } | FluidLength::Sub { left, right } => {
+            fluid_uses_viewport(left) || fluid_uses_viewport(right)
+        }
+    }
+}
+
+fn eval_fluid_f64(length: &FluidLength, viewport: (f32, f32)) -> f64 {
+    match length {
+        FluidLength::Unit { value, unit } => {
+            let v = value.as_f64();
+            match unit {
+                LengthUnit::Px => v,
+                LengthUnit::Rem | LengthUnit::Em => v * 16.0,
+                LengthUnit::Vw => v * f64::from(viewport.0) / 100.0,
+                LengthUnit::Vh => v * f64::from(viewport.1) / 100.0,
+                LengthUnit::Ch => v * 8.8,
+            }
+        }
+        FluidLength::Clamp {
+            min,
+            preferred,
+            max,
+        } => {
+            let lo = eval_fluid_f64(min, viewport);
+            let pref = eval_fluid_f64(preferred, viewport);
+            let hi = eval_fluid_f64(max, viewport);
+            pref.min(hi).max(lo)
+        }
+        FluidLength::Min(args) => {
+            let mut best = f64::INFINITY;
+            for arg in args {
+                best = best.min(eval_fluid_f64(arg, viewport));
+            }
+            best
+        }
+        FluidLength::Max(args) => {
+            let mut best = f64::NEG_INFINITY;
+            for arg in args {
+                best = best.max(eval_fluid_f64(arg, viewport));
+            }
+            best
+        }
+        FluidLength::Add { left, right } => {
+            eval_fluid_f64(left, viewport) + eval_fluid_f64(right, viewport)
+        }
+        FluidLength::Sub { left, right } => {
+            eval_fluid_f64(left, viewport) - eval_fluid_f64(right, viewport)
+        }
+    }
+}
+
+fn size_of(prop: &str, size: StyleSize) -> Result<SizeVal, GraphemeUiError> {
+    match size {
+        StyleSize::Fill => Ok(SizeVal::Fill),
+        StyleSize::Hug => Ok(SizeVal::Hug),
+        StyleSize::Px(length) => Ok(SizeVal::Length(LengthVal::Fixed(length_of(prop, length)?))),
+    }
+}
+
+fn edges_of(
+    prop: &str,
+    edges: StyleEdges,
+) -> Result<(Option<LengthVal>, Option<LengthVal>), GraphemeUiError> {
     if edges.width.is_none() && edges.height.is_none() {
         return Err(GraphemeUiError::Unsupported(format!(
             "style property '{prop}' needs width, height, or both"
@@ -1158,25 +1720,25 @@ fn edges_of(prop: &str, edges: StyleEdges) -> Result<(Option<f32>, Option<f32>),
     }
     Ok((
         match edges.width {
-            Some(width) => Some(length_of("width", width)?),
+            Some(width) => Some(LengthVal::Fixed(length_of("width", width)?)),
             None => None,
         },
         match edges.height {
-            Some(height) => Some(length_of("height", height)?),
+            Some(height) => Some(LengthVal::Fixed(length_of("height", height)?)),
             None => None,
         },
     ))
 }
 
-fn padding_of(padding: StylePadding) -> Result<Edges, GraphemeUiError> {
+fn padding_of(padding: StylePadding) -> Result<EdgesVal, GraphemeUiError> {
     match padding {
         StylePadding::Uniform(length) => {
             let length = length_of("padding", length)?;
-            Ok(Edges {
-                top: length,
-                right: length,
-                bottom: length,
-                left: length,
+            Ok(EdgesVal {
+                top: LengthVal::Fixed(length),
+                right: LengthVal::Fixed(length),
+                bottom: LengthVal::Fixed(length),
+                left: LengthVal::Fixed(length),
             })
         }
         StylePadding::Edges {
@@ -1184,11 +1746,11 @@ fn padding_of(padding: StylePadding) -> Result<Edges, GraphemeUiError> {
             right,
             bottom,
             left,
-        } => Ok(Edges {
-            top: edge_of("top", top)?,
-            right: edge_of("right", right)?,
-            bottom: edge_of("bottom", bottom)?,
-            left: edge_of("left", left)?,
+        } => Ok(EdgesVal {
+            top: LengthVal::Fixed(edge_of("top", top)?),
+            right: LengthVal::Fixed(edge_of("right", right)?),
+            bottom: LengthVal::Fixed(edge_of("bottom", bottom)?),
+            left: LengthVal::Fixed(edge_of("left", left)?),
         }),
     }
 }

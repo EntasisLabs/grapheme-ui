@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use grapheme_ui::html::{
-    ControlReading, DomEvent, DomPatch, DomStep, HtmlSession, payload_from_control,
+    ControlReading, DomEvent, DomPatch, DomStep, HtmlSession, RenderOptions, payload_from_control,
 };
 use js_sys::Reflect;
 use wasm_bindgen::JsCast;
@@ -39,10 +39,12 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
     let source = program_source(document, source)?;
     let glyph = root.get_attribute("data-gr-glyph");
     let glyph = glyph.as_deref().filter(|glyph| !glyph.is_empty());
+    let mut options = RenderOptions::default();
+    options.meta.canonical = canonical_url(document)?;
     // The session's first render is the static page. Patches start from that
     // tree, not from the browser's serialized HTML, which would rewrite
     // attributes the parser normalized.
-    let session = HtmlSession::open(&source, None, glyph).map_err(html_err)?;
+    let session = HtmlSession::open_with(&source, None, glyph, &options).map_err(html_err)?;
     LIVE.with(|slot| {
         *slot.borrow_mut() = Some(Live {
             session,
@@ -54,6 +56,15 @@ pub fn hydrate_in(document: &Document, source: &str) -> Result<(), JsValue> {
     root.set_attribute("data-gr-hydrate", "done")?;
     let _ = root.remove_attribute("data-gr-error");
     Ok(())
+}
+
+fn canonical_url(document: &Document) -> Result<Option<String>, JsValue> {
+    let Some(link) = document.query_selector("link[rel=\"canonical\"]")? else {
+        return Ok(None);
+    };
+    Ok(link
+        .get_attribute("href")
+        .filter(|href| !href.trim().is_empty()))
 }
 
 fn program_source(document: &Document, source: &str) -> Result<String, JsValue> {

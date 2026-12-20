@@ -11,21 +11,17 @@
 - `position: sticky` and `top: 0` on the nav. Native inserts rndr's `Sticky`.
 - `wrap: true` on the nav and the call-to-action row. Native inserts rndr's `Wrap`.
 - `font`, `size`, `line_height` (a float is a ratio, an int is px), `letter_spacing`, `transform`, `radius`, `border`, `decoration`, `whitespace`, `opacity`, and `margin: { x: auto }`. An omitted `line_height` next to `size` keeps the text role's line-box ratio, so a 40px title does not keep a 28px line box.
+- Fluid lengths (`rem`, `em`, `vw`, `vh`, `ch`, `clamp()`, `min()`, `max()`, and `+/-` arithmetic emitted as `calc(...)`). The landing page uses `clamp(1rem, 4vw, 3rem)` page padding, `clamp(1.75rem, 3vw, 2.5rem)` headline sizing, `ch` measure caps, and `min: { height: 100vh - 3.5rem - 5rem }` on `main`.
+- Responsive `visible: Bool` (including inside `below(px)`). Below 720px, the desktop nav hides (`display: none`) and the `Menu` / `Close` button toggles `menu_open` via `ToggleMenu` to show the mobile link drawer. Native maps `visible: false` to `rndr_core::Hidden`.
 - `Grid` column lists still come from one function. A `below()` `columns` entry replaces the list there.
 
-## 1. Lengths are still px
-
-There is no `clamp()`, `vw`, or `ch`. Page padding is 32px. The live site uses `clamp(1rem, 4vw, 3rem)`. The headline is 40px, not `clamp(1.75rem, 3vw, 2.5rem)`.
-
-The nav does not hide its links behind a menu button. `wrap: true` lets the row break; it does not remove it.
-
-## 2. The face is named in the page and loaded by the site build
+## 1. The face is named in the page and loaded by the site build
 
 `font: "IBM Plex Sans"` sets `font-family` and, on native, `TextStyle.family`. It does not fetch a file. `scripts/site-build.sh` passes `--head` links that load IBM Plex Sans 400/500/600 and IBM Plex Mono 400/500 from Google Fonts, the same faces grapheme-lang.org requests. HTML tries those faces first (`IBM Plex Sans`, then Inter; `IBM Plex Mono`, then `ui-monospace`), so text that does not set `font` paints the loaded face. A page that does not load the file still paints Inter. rndr 0.9's builtin shaper uses the faces already registered (bitmap, and Inter when that face is installed). A missing family falls back. The `|>` mark asks for the mono const; on native, without the face, it is the builtin face.
 
 A `Column`, `Row`, `Grid`, `Stack`, or `Scroll` whose key is `header`, `nav`, `main`, `footer`, or `section` is that element. A key `section_<name>` is also a section, because a view call replaces the callee root's key and two sections under one parent cannot both be named `section`. The landing page uses those keys. There is no catalog prop for any other tag.
 
-## 3. Native is the rndr 0.9 subset
+## 2. Native is the rndr 0.9 subset
 
 HTML has the full key set. Native degrades where rndr 0.9 has no matching widget:
 
@@ -35,11 +31,11 @@ HTML has the full key set. Native degrades where rndr 0.9 has no matching widget
 - `margin: { x: auto }` centers with `AlignSelf::Center`. A vertical `auto` margin does not.
 - `letter_spacing` is ems in CSS and points (`em * size`) on `TextStyle`.
 - Interaction states still restyle button paint on native. A `hover` that only changes layout is CSS. The button face still follows `hover`, `pressed`, `focused`, and `disabled`.
-- Breakpoints follow `Viewport`. A headless world with no viewport resource is 800px wide, so `below(900)` applies and `below(760)` does not until something sets the width.
+- Breakpoints and viewport lengths (`vw`, `vh`) follow `Viewport`. A headless world with no viewport resource is 800×600, so `below(900)` applies and `below(760)` does not until something sets the viewport.
 
-## 4. The live hero does not run
+## 3. The live hero does not run
 
-`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and invoke `Increment` on the counter example. `grapheme-ui html` itself still writes a static document: it does not embed the wasm module. Opening that file alone leaves `data-gr-hydrate="pending"`. The landing page does not include that counter.
+`examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*`. `scripts/site-build.sh` embeds `examples/site/landing.gr` and ships `hydrate-web` in `$OUT/pkg/` so the mobile `Menu` / `Close` button runs `ToggleMenu` in the browser (with a `<noscript>` fallback when scripts are disabled). `grapheme-ui html` itself still writes a standalone static document with `data-gr-hydrate="pending"`.
 
 The live hero compiles `release.gr`, streams the step list, and shows an artifact id. The view prints the recorded final state in a `whitespace: pre` block. It does not execute that program.
 

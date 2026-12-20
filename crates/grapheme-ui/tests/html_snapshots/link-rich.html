@@ -233,7 +233,7 @@ body {
   max-width: 100%;
   flex: 1 1 auto;
 }
-.gr-root > .gr-scroll { max-height: 100vh; }
+.gr-root > .gr-scroll { overflow: visible; }
 /* Class specificity only. :where(a) drops the element, so this still beats the
    user-agent `a` rule, and a later [data-gr-key] rule wins on the same property.
    -webkit-text-fill-color follows that color. Under prefers-color-scheme: dark,
@@ -313,9 +313,10 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
   white-space: pre-wrap;
   overflow-wrap: break-word;
   tab-size: 2;
-  background: var(--gr-code-block);
   color: var(--gr-code-text);
 }
+.gr-codeblock pre { background: transparent; }
+.gr-markdown pre { background: var(--gr-code-block); }
 /* Wrapped continuations hang 2ch past the line's own indent. */
 .gr-ln {
   display: block;
@@ -459,7 +460,7 @@ img.gr-image { max-width: 100%; height: auto; display: block; }
   background: var(--gr-content);
   color: var(--gr-text);
 }
-hr.gr-divider {
+:where(hr.gr-divider) {
   border: 0;
   border-top: 1px solid var(--gr-separator);
   width: 100%;

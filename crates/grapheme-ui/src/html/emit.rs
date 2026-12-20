@@ -548,7 +548,8 @@ fn emit_node(
         });
     }
     let text_role = node.prop_str(tree, "role");
-    let mut style = style_css::read_style(tree, node, parent, text_role)
+    let default_display = element_display(&element, node, tree, text_role);
+    let mut style = style_css::read_style(tree, node, parent, text_role, default_display)
         .map_err(|err| HtmlError::render(format!("node '{key}': {err}")))?;
     if matches!(element.as_str(), "Column" | "Row") && !style.gap_set {
         match node.prop_f64(tree, "gap") {
@@ -606,6 +607,45 @@ fn emit_node(
         }
     }
     result
+}
+
+fn element_display(
+    element: &str,
+    node: &EvalNode,
+    tree: &EvalTree,
+    text_role: Option<&str>,
+) -> &'static str {
+    match element {
+        "Column" | "Row" | "Scroll" | "Card" | "Surface" | "Callout" | "Glow" | "Markdown"
+        | "CodeBlock" | "TextField" | "Slider" | "Switch" | "Checkbox" | "ProgressBar"
+        | "ProgressRing" | "Spinner" => "flex",
+        "Grid" | "Stack" => "grid",
+        "Button" | "Badge" | "Avatar" => "inline-flex",
+        "Link" => {
+            if node.children().is_empty() {
+                "inline"
+            } else {
+                "inline-flex"
+            }
+        }
+        "Text" => match text_role
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None | Some("title") | Some("heading") | Some("reading") => "block",
+            Some(_) => "inline",
+        },
+        "Divider"
+            if node
+                .prop_str(tree, "label")
+                .is_some_and(|label| !label.trim().is_empty()) =>
+        {
+            "flex"
+        }
+        "Divider" => "block",
+        _ => "block",
+    }
 }
 
 fn allocate_id(used: &mut HashSet<String>, key: &str) -> String {

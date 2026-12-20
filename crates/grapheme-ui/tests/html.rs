@@ -702,3 +702,69 @@ fn grid_rejects_a_non_positive_column_weight_at_render() {
     assert!(!page.html.contains("-1fr"));
     assert!(page.html.contains(">A</"));
 }
+
+#[test]
+fn fluid_lengths_emit_css_units_functions_and_calc() {
+    let page = render_reading(
+        r#"  box: Column {
+    style {
+      width: fill
+      min: { height: 100vh - 3.5rem - 5rem }
+      max: { width: min(76rem, 100vw - 2rem) }
+      padding: { x: clamp(1rem, 4vw, 3rem), top: 2.5rem, bottom: 2rem }
+      gap: max(1rem, 2vw)
+    }
+    heading: Text(content: "Fluid", role: "title") {
+      style {
+        size: clamp(1.75rem, 3vw, 2.5rem)
+        max: { width: 24ch }
+      }
+    }
+  }"#,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(
+        html.contains("min-height: calc(100vh - 3.5rem - 5rem);"),
+        "{html}"
+    );
+    assert!(
+        html.contains("max-width: min(76rem, 100vw - 2rem);"),
+        "{html}"
+    );
+    assert!(
+        html.contains("padding: 2.5rem clamp(1rem, 4vw, 3rem) 2rem clamp(1rem, 4vw, 3rem);"),
+        "{html}"
+    );
+    assert!(html.contains("gap: max(1rem, 2vw);"), "{html}");
+    assert!(
+        html.contains("font-size: clamp(1.75rem, 3vw, 2.5rem);"),
+        "{html}"
+    );
+    assert!(html.contains("max-width: 24ch;"), "{html}");
+}
+
+#[test]
+fn responsive_visible_toggles_display_across_breakpoints() {
+    let page = render_reading(
+        r#"  bar: Row {
+    menu: Button(label: "Menu") {
+      style {
+        visible: false
+        below(720) { visible: true }
+      }
+    }
+    nav: Row {
+      style {
+        below(720) { visible: false }
+      }
+      Text(content: "Docs")
+    }
+  }"#,
+    );
+    assert!(page.warnings.is_empty(), "{:?}", page.warnings);
+    let html = &page.html;
+    assert!(html.contains("display: none;"), "{html}");
+    assert!(html.contains("@media (max-width: 720px)"), "{html}");
+    assert!(html.contains("display: inline-flex;"), "{html}");
+}
