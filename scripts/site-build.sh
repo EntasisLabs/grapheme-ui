@@ -3,7 +3,7 @@
 #   - /                       (examples/site/landing.gr)
 #   - /playground/            (examples/site/playground.gr)
 #   - /docs/                  (redirect to /docs/why-grapheme)
-#   - /docs/<slug>/           (all 17 DOC_NAV routes via examples/site/docs.gr)
+#   - /docs/<slug>/           (all 18 DOC_NAV routes via examples/site/docs.gr)
 #   - /404.html               (examples/site/not_found.gr)
 #   - /pkg/hydrate_web.*      (one shared wasm hydration bundle)
 #   - CNAME, .nojekyll, favicon.svg, og.png, robots.txt, sitemap.xml
@@ -61,16 +61,16 @@ cli="$root/target/$profile/grapheme-ui"
   --glyph LandingApp \
   --out "$out/index.html" \
   --lang en \
-  --title "Grapheme — a typed workflow language with capability-gated side effects" \
-  --description "Grapheme compiles .gr programs to a verified artifact and executes them step by step. Side effects are capabilities the host grants; every step is recorded in a trace. Runs native, in WASI, or in your browser." \
+  --title "Grapheme — a typed language for governed workflows, reactive UI, and full-stack apps" \
+  --description "Grapheme compiles .gr programs to a verified artifact with capability-gated side effects, renderer-free reactive UI, and mounted external capabilities like grapheme serve. Runs native, in WASI, or in your browser." \
   --canonical "https://grapheme-lang.org/" \
   --favicon favicon.svg \
-  --og-title "Grapheme — a typed workflow language with capability-gated side effects" \
-  --og-description "Grapheme compiles .gr programs to a verified artifact and executes them step by step. Side effects are capabilities the host grants; every step is recorded in a trace. Runs native, in WASI, or in your browser." \
+  --og-title "Grapheme — a typed language for governed workflows, reactive UI, and full-stack apps" \
+  --og-description "Grapheme compiles .gr programs to a verified artifact with capability-gated side effects, renderer-free reactive UI, and mounted external capabilities like grapheme serve. Runs native, in WASI, or in your browser." \
   --og-image "https://grapheme-lang.org/og.png" \
   --og-image-width 1200 \
   --og-image-height 630 \
-  --og-image-alt "Grapheme — a typed workflow language with capability-gated side effects" \
+  --og-image-alt "Grapheme — a typed language for governed workflows, reactive UI, and full-stack apps" \
   --og-url "https://grapheme-lang.org/" \
   --og-type website \
   --site-name Grapheme \
@@ -151,6 +151,7 @@ DOC_NAV = [
     ("quickstart", "Quickstart", "Start", "quickstart.md"),
     ("hero-workflow", "Hero workflow", "Start", "hero-workflow.md"),
     ("language-tour", "Language tour", "Language", "language-tour.md"),
+    ("capabilities", "Capabilities & packages", "Language", "capabilities.md"),
     ("playbooks", "Playbooks", "Language", "playbooks.md"),
     ("faq", "FAQ", "Language", "faq.md"),
     ("tutorials", "Tutorials", "Learn", "tutorials/README.md"),
@@ -331,7 +332,7 @@ docs_redirect.write_text(
 """
 )
 
-# Stamp and render all 17 docs routes when DOCS_DIR is available.
+# Stamp and render all 18 docs routes when DOCS_DIR is available.
 if docs_dir is not None:
     template = Path("examples/site/docs.gr").read_text()
     with tempfile.TemporaryDirectory() as tmp:

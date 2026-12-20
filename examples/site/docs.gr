@@ -1,5 +1,5 @@
 // Docs page template for grapheme-lang.org/docs/*.
-// Standalone render shows a sample doc; scripts/site-build.sh stamps all 17
+// Standalone render shows a sample doc; scripts/site-build.sh stamps all 18
 // routes from EntasisLabs/grapheme/docs/ using the exact DOC_NAV structure.
 
 struct LinkItem {
@@ -76,6 +76,7 @@ state DocsPage {
   ]
   nav_language: [DocNavItem] = [
     { slug: "language-tour", title: "Language tour", href: "/docs/language-tour" },
+    { slug: "capabilities", title: "Capabilities & packages", href: "/docs/capabilities" },
     { slug: "playbooks", title: "Playbooks", href: "/docs/playbooks" },
     { slug: "faq", title: "FAQ", href: "/docs/faq" }
   ]
@@ -107,15 +108,17 @@ state DocsPage {
     { label: "Why Grapheme", href: "/docs/why-grapheme" },
     { label: "Quickstart", href: "/docs/quickstart" },
     { label: "Language tour", href: "/docs/language-tour" },
+    { label: "Capabilities", href: "/docs/capabilities" },
     { label: "Tutorials", href: "/docs/tutorials" }
   ]
   tools: [LinkItem] = [
     { label: "Playground", href: "/playground" },
-    { label: "Examples", href: "https://github.com/EntasisLabs/grapheme/tree/main/examples" },
+    { label: "Releases", href: "https://github.com/EntasisLabs/grapheme/releases" },
     { label: "VS Code", href: "https://github.com/EntasisLabs/grapheme/tree/main/extensions/grapheme-vscode" },
     { label: "Changelog", href: "https://github.com/EntasisLabs/grapheme/blob/main/CHANGELOG.md" }
   ]
   design: [LinkItem] = [
+    { label: "grapheme-ui", href: "https://github.com/EntasisLabs/grapheme-ui" },
     { label: "RFCs", href: "https://github.com/EntasisLabs/grapheme/tree/main/docs/internal/rfc" },
     { label: "Architecture", href: "https://github.com/EntasisLabs/grapheme/blob/main/docs/internal/architecture.md" },
     { label: "GitHub", href: "https://github.com/EntasisLabs/grapheme" }
@@ -314,7 +317,7 @@ view SiteFoot on DocsPage {
         name: Text(content: "grapheme", role: "label") {
           style { font: FONT_SANS, size: 1rem, weight: semibold, letter_spacing: -0.01, color: SiteTheme.ink }
         }
-        blurb: Text(content: "Governed workflows, in Rust. Apache-2.0. Entasis Labs.", role: "reading") {
+        blurb: Text(content: "Governed workflows, reactive UI, and mounted capabilities. Apache-2.0. Entasis Labs.", role: "reading") {
           style { size: 0.9rem, color: SiteTheme.ink_muted, max: { width: 24rem } }
         }
       }
@@ -322,7 +325,7 @@ view SiteFoot on DocsPage {
       tools_col: LinkList(heading: "Use", items: tools)
       design_col: LinkList(heading: "Design", items: design)
     }
-    fine: Text(content: "v0.13 · the playground runs grapheme-wasm in your browser; no server.", role: "caption") {
+    fine: Text(content: "v0.14 · written in Grapheme; the playground runs grapheme-wasm in your browser.", role: "caption") {
       style { size: 0.78rem, color: SiteTheme.ink_muted, opacity: 0.8 }
     }
   }

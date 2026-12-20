@@ -11,16 +11,21 @@ fn landing() -> PathBuf {
 fn meta() -> PageMeta {
     PageMeta {
         title: Some(
-            "Grapheme — a typed workflow language with capability-gated side effects".into(),
+            "Grapheme — a typed language for governed workflows, reactive UI, and full-stack apps"
+                .into(),
         ),
-        description: Some("Grapheme compiles .gr programs to a verified artifact.".into()),
+        description: Some(
+            "Grapheme compiles .gr programs to a verified artifact with capability-gated side effects, renderer-free reactive UI, and mounted external capabilities like grapheme serve."
+                .into(),
+        ),
         canonical: Some("https://grapheme-lang.org/".into()),
         lang: Some("en".into()),
         og_image: Some("https://grapheme-lang.org/og.png".into()),
         og_image_width: Some(1200),
         og_image_height: Some(630),
         og_image_alt: Some(
-            "Grapheme — a typed workflow language with capability-gated side effects".into(),
+            "Grapheme — a typed language for governed workflows, reactive UI, and full-stack apps"
+                .into(),
         ),
         twitter_card: Some("summary_large_image".into()),
         theme_color: Some("#1f3528".into()),
@@ -38,9 +43,26 @@ fn landing_page_renders_the_production_sections() {
     assert!(html.contains("data-gr-glyph=\"LandingApp\""), "{html}");
     assert!(html.contains("data-gr-hydrate=\"pending\""), "{html}");
     assert!(
-        html.contains("A typed workflow language with capability-gated side effects."),
+        html.contains("A typed language for governed workflows, reactive UI, and full-stack apps."),
         "headline text"
     );
+    assert!(
+        html.contains("Renderer-free UI and mounted capabilities — zero core bloat."),
+        "platform section heading"
+    );
+    assert!(
+        html.contains("grapheme install serve"),
+        "platform section shows capability install command"
+    );
+    assert!(
+        html.contains("/docs/capabilities"),
+        "landing links to capabilities documentation"
+    );
+    assert!(
+        html.contains("cargo install grapheme-cli --locked"),
+        "NextStep shows crates.io CLI install"
+    );
+    assert!(html.contains("v0.14"), "footer reflects v0.14 release");
     assert!(
         !html.contains("A counter the wasm runtime can drive."),
         "the counter demo is not on the production landing page"
@@ -82,7 +104,7 @@ fn landing_page_renders_the_production_sections() {
         html.contains("data-gr-element=\"Markdown\""),
         "the refusal copy uses Markdown"
     );
-    assert!(html.contains("<title>Grapheme — a typed workflow language"));
+    assert!(html.contains("<title>Grapheme — a typed language"));
     assert!(html.contains("https://grapheme-lang.org/"));
     assert!(html.contains("https://grapheme-lang.org/og.png"));
     assert!(html.contains("og:site_name"));
