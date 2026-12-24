@@ -52,6 +52,11 @@ struct LinkPress {
     entity: Option<Entity>,
 }
 
+/// Currently pressed `Link` entity, if a left-button press started on one.
+pub(crate) fn pressed_link(world: &World) -> Option<Entity> {
+    world.resource::<LinkPress>().and_then(|press| press.entity)
+}
+
 struct ContentInstalled;
 
 /// `MarkdownPlugin`, selectable text, and the link opener. Once per app.

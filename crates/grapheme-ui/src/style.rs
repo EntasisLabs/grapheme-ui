@@ -1433,9 +1433,19 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
             let resolved = resolve_style(&authored.0, viewport);
             apply_button_chrome(world, root, style.face, style.label, &resolved, &authored.0);
         }
+        let is_pressed = if style.face == root && world.has::<LinkUnderline>(root) {
+            crate::content::pressed_link(world) == Some(root)
+                || (hovered == Some(root)
+                    && world.resource::<Input>().is_some_and(|input| {
+                        input.pointer.pressed
+                            && input.pointer.button == rndr_core::PointerButton::Left
+                    }))
+        } else {
+            interaction_pressed(world, root)
+        };
         let state = if !style.enabled {
             style.disabled
-        } else if interaction_pressed(world, root) {
+        } else if is_pressed {
             style.pressed
         } else if hovered == Some(root) {
             style.hover

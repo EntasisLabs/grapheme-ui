@@ -640,3 +640,65 @@ fn link_hover_updates_fill_and_span_ink() {
     );
     assert_ne!(before_fill, after_fill, "hover updated Link fill");
 }
+
+#[test]
+fn link_pressed_state_activates_on_pointer_press() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        decoration: none
+                        fill: "#1f3528"
+                        color: "#f5f2ea"
+                        hover { fill: "#172a1f", color: "#a8d5b3" }
+                        pressed { fill: "#0e1a13", color: "#ffffff" }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    let rect = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            world.get::<rndr_core::Rect>(e).copied().expect("cta rect")
+        })
+        .unwrap();
+
+    ui.with_surface(|_, world| {
+        let input = world.resource_mut::<rndr_core::Input>().unwrap();
+        input.pointer.position = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+        input.pointer.pressed = true;
+        input.pointer.button = rndr_core::PointerButton::Left;
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let pressed_fill = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            world.get::<rndr_core::Color>(e).copied().unwrap()
+        })
+        .unwrap();
+
+    assert!(
+        (pressed_fill.r - (0x0e as f32 / 255.0)).abs() < 0.01,
+        "expected pressed fill #0e1a13, got {pressed_fill:?}"
+    );
+}
