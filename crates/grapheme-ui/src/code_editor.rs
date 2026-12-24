@@ -5,7 +5,8 @@
 use rndr_core::{
     App, Border, Buffer, CapturesKeys, CodePalette, Color, Component, Editor, Entity, Focus,
     Focusable, Gutter, Input, Key, Label, Layout, LogicalKey, NamedKey, Placeholder, Schedule,
-    Semantics, Size, Spans, Submitted, TextChanged, TextStyle, World, events, send, set_parent,
+    Semantics, Size, Spans, Submitted, TextChanged, TextStyle, World, despawn, events, send,
+    set_parent,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
 use rndr_view::{ProjectCtx, Projected, PropSlot, RoutedEvent, ViewError, ViewNode};
@@ -90,25 +91,7 @@ pub(crate) fn project_code_editor(
     set_parent(ctx.world, gutter, root);
 
     let spans = crate::syntax::spans(&value, &language, &colors.syntax);
-    let body = ctx.world.spawn((
-        Layout {
-            width: Size::Fill,
-            height: Size::Fill,
-            min_width: 180.0,
-            min_height: 120.0,
-            padding: 10.0,
-            ..Layout::column()
-        },
-        Buffer::from_str(&value),
-        Editor::default(),
-        Label::new("").with_color(colors.ink),
-        Spans { runs: spans },
-        mono_style(),
-    ));
-    ctx.world.insert(body, Focusable);
-    ctx.world.insert(body, CapturesKeys);
-    ctx.world.insert(body, CodeEditorBody { root });
-    set_parent(ctx.world, body, root);
+    let body = spawn_body(ctx.world, root, &value, colors.ink, spans);
 
     ctx.world.insert(
         root,
@@ -145,22 +128,66 @@ pub(crate) fn update_code_editor(
     let text_changed = value != current;
     let language_changed = language != host.language;
 
+    let mut body = host.body;
     if text_changed {
-        ctx.world.insert(host.body, Buffer::from_str(&value));
-        ctx.world.insert(host.body, Editor::default());
-    }
-    if text_changed || language_changed {
         let colors = editor_colors(ctx.world);
         let spans = crate::syntax::spans(&value, &language, &colors.syntax);
-        ctx.world.insert(host.body, Spans { runs: spans });
+        let was_focused =
+            ctx.world.resource::<Focus>().and_then(|focus| focus.entity) == Some(host.body);
+        // Despawning the body clears rndr_core's private EditHistory so undo
+        // cannot replay byte ranges from the previous document.
+        despawn(ctx.world, host.body);
+        body = spawn_body(ctx.world, entity, &value, colors.ink, spans);
+        if was_focused {
+            ctx.world.insert_resource(Focus { entity: Some(body) });
+        }
+        if let Some(host_mut) = ctx.world.get_mut::<CodeEditorHost>(entity) {
+            host_mut.body = body;
+            host_mut.language = language;
+            host_mut.last_text = value;
+            host_mut.theme_key = colors.key();
+        }
+    } else if language_changed {
+        let colors = editor_colors(ctx.world);
+        let spans = crate::syntax::spans(&value, &language, &colors.syntax);
+        ctx.world.insert(body, Spans { runs: spans });
         if let Some(host_mut) = ctx.world.get_mut::<CodeEditorHost>(entity) {
             host_mut.language = language;
             host_mut.last_text = value;
             host_mut.theme_key = colors.key();
         }
     }
-    finish_body(ctx.world, host.body, node);
+    finish_body(ctx.world, body, node);
     Ok(())
+}
+
+fn spawn_body(
+    world: &mut World,
+    root: Entity,
+    value: &str,
+    ink: Color,
+    spans: Vec<rndr_core::TextSpan>,
+) -> Entity {
+    let body = world.spawn((
+        Layout {
+            width: Size::Fill,
+            height: Size::Fill,
+            min_width: 180.0,
+            min_height: 120.0,
+            padding: 10.0,
+            ..Layout::column()
+        },
+        Buffer::from_str(value),
+        Editor::default(),
+        Label::new("").with_color(ink),
+        Spans { runs: spans },
+        mono_style(),
+    ));
+    world.insert(body, Focusable);
+    world.insert(body, CapturesKeys);
+    world.insert(body, CodeEditorBody { root });
+    set_parent(world, body, root);
+    body
 }
 
 /// Drain [`Submitted`] events for `CodeEditor`'s `on submit` handler.

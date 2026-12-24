@@ -168,9 +168,14 @@ fn code_editor_round_trip_edit_preserves_mid_buffer_caret() {
 #[test]
 fn code_editor_switches_document_and_language_externally() {
     let mut harness = Harness::mount(EDITOR_APP, Some("EditorApp")).expect("mount");
-    let (gutter, body) = editor_parts(&mut harness);
+
+    // Edit the first document to populate rndr_core's undo history.
+    harness
+        .type_into("/editor", "\n// extra line")
+        .expect("edit before switch");
 
     harness.click("/load_json").expect("click Load JSON");
+    let (gutter, body) = editor_parts(&mut harness);
 
     let (text, gutter_text, span_count) = harness
         .with_surface(|_, world| {
@@ -188,6 +193,29 @@ fn code_editor_switches_document_and_language_externally() {
         span_count > 0,
         "switching language to json should produce JSON syntax spans"
     );
+
+    // Triggering Undo after switching documents must not panic or replay prior-file edits.
+    harness.focus_node("/editor").expect("focus editor");
+    harness
+        .with_surface(|_, world| {
+            let platform = platform_of(world);
+            let mut mods = Modifiers::new();
+            if platform.primary_is_super() {
+                mods.super_key = true;
+            } else {
+                mods.ctrl = true;
+            }
+            let input = world.resource_mut::<Input>().expect("Input");
+            input.keys.clear();
+            input.push_key(KeyEvent::character('z', mods), platform);
+        })
+        .expect("queue undo");
+    harness.settle().expect("settle after undo");
+
+    let after_undo = harness
+        .with_surface(|_, world| world.get::<Buffer>(body).expect("Buffer").text())
+        .expect("buffer after undo");
+    assert_eq!(after_undo, "{\"name\": \"grapheme\"}");
 }
 
 fn status_text(harness: &mut Harness) -> String {
@@ -319,6 +347,7 @@ fn code_editor_example_switches_files_persists_edits_and_runs_on_submit() {
 
     // Switch to theme.json and verify buffer swaps to JSON
     harness.click("/file_theme").expect("open theme.json");
+    let (_gutter, body) = editor_parts(&mut harness);
     let theme_buf = harness
         .with_surface(|_, world| world.get::<Buffer>(body).expect("Buffer").text())
         .expect("read theme.json");
@@ -326,6 +355,7 @@ fn code_editor_example_switches_files_persists_edits_and_runs_on_submit() {
 
     // Switch back to main.gr and verify our edit persisted
     harness.click("/file_main").expect("reopen main.gr");
+    let (_gutter, body) = editor_parts(&mut harness);
     let restored_main = harness
         .with_surface(|_, world| world.get::<Buffer>(body).expect("Buffer").text())
         .expect("read restored main.gr");
