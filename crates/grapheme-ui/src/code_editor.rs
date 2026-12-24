@@ -294,6 +294,18 @@ fn sync_code_editors(world: &mut World) {
             world.insert(host.body, Spans { runs: spans });
         }
         if theme_changed {
+            if !world.has::<crate::style::ThemedFill>(root) {
+                world.insert(root, colors.bg);
+            }
+            if !crate::style::has_authored_border(world, root) {
+                world.insert(
+                    root,
+                    Border {
+                        color: colors.border,
+                        width: 1.0,
+                    },
+                );
+            }
             if let Some(label) = world.get_mut::<Label>(host.body) {
                 label.color = Some(colors.ink);
             }

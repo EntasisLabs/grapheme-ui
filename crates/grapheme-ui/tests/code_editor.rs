@@ -299,6 +299,7 @@ fn code_editor_updates_syntax_and_gutter_colors_on_theme_change() {
     let (gutter, body) = editor_parts(&mut harness);
 
     harness.force_theme(false).expect("light theme");
+    let light_bg = harness.fill_rgba("/editor").expect("light bg");
     let (light_gutter, light_span) = harness
         .with_surface(|_, world| {
             (
@@ -309,6 +310,7 @@ fn code_editor_updates_syntax_and_gutter_colors_on_theme_change() {
         .expect("light colors");
 
     harness.force_theme(true).expect("dark theme");
+    let dark_bg = harness.fill_rgba("/editor").expect("dark bg");
     let (dark_gutter, dark_span) = harness
         .with_surface(|_, world| {
             (
@@ -318,6 +320,11 @@ fn code_editor_updates_syntax_and_gutter_colors_on_theme_change() {
         })
         .expect("dark colors");
 
+    assert_ne!(light_bg, dark_bg, "editor background should follow theme");
+    assert!(
+        dark_bg[0] < 0.3 && light_bg[0] > 0.7,
+        "dark_bg={dark_bg:?} light_bg={light_bg:?}"
+    );
     assert_ne!(light_gutter, dark_gutter, "gutter ink should follow theme");
     assert_ne!(light_span, dark_span, "syntax spans should follow theme");
 }

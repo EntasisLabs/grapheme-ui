@@ -474,6 +474,17 @@ impl Style {
 pub(crate) struct ThemedFill(StyleColor);
 impl rndr_core::Component for ThemedFill {}
 
+pub(crate) fn has_authored_border(world: &World, entity: Entity) -> bool {
+    world.get::<AuthoredStyle>(entity).is_some_and(|authored| {
+        authored.0.border_color.is_some()
+            || authored
+                .0
+                .below
+                .iter()
+                .any(|item| item.style.border_color.is_some())
+    })
+}
+
 /// Label colour kept as a role so a theme change can recolor it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ThemedInk(StyleColor);
