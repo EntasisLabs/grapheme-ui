@@ -1,0 +1,554 @@
+{
+  "$catalog": "grapheme-ui/v2",
+  "elements": [
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Card",
+      "props": [
+        {
+          "name": "title",
+          "type": "String"
+        },
+        {
+          "name": "surface",
+          "type": "String"
+        },
+        {
+          "name": "elevation",
+          "type": "Float"
+        }
+      ],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Surface",
+      "props": [
+        {
+          "name": "surface",
+          "type": "String"
+        },
+        {
+          "name": "elevation",
+          "type": "Float"
+        }
+      ],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Callout",
+      "props": [
+        {
+          "name": "title",
+          "type": "String"
+        },
+        {
+          "name": "tone",
+          "type": "String"
+        }
+      ],
+      "role": "status"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "Badge",
+      "props": [
+        {
+          "name": "label",
+          "type": "Text"
+        },
+        {
+          "name": "tone",
+          "type": "String"
+        }
+      ],
+      "role": "status"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            {
+              "name": "value",
+              "type": "Bool"
+            }
+          ]
+        }
+      ],
+      "name": "Switch",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "Bool"
+        },
+        {
+          "name": "enabled",
+          "type": "Bool"
+        }
+      ],
+      "role": "switch"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            {
+              "name": "value",
+              "type": "Bool"
+            }
+          ]
+        }
+      ],
+      "name": "Checkbox",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "Bool"
+        },
+        {
+          "name": "enabled",
+          "type": "Bool"
+        }
+      ],
+      "role": "checkbox"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            {
+              "name": "value",
+              "type": "Float"
+            }
+          ]
+        }
+      ],
+      "name": "Slider",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "Float"
+        },
+        {
+          "name": "min",
+          "type": "Float"
+        },
+        {
+          "name": "max",
+          "type": "Float"
+        },
+        {
+          "name": "step",
+          "type": "Float"
+        },
+        {
+          "name": "enabled",
+          "type": "Bool"
+        }
+      ],
+      "role": "slider"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "ProgressBar",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "Float"
+        },
+        {
+          "name": "busy",
+          "type": "Bool"
+        }
+      ],
+      "role": "progressbar"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "ProgressRing",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "value",
+          "type": "Float"
+        },
+        {
+          "name": "busy",
+          "type": "Bool"
+        },
+        {
+          "name": "size",
+          "type": "Float"
+        }
+      ],
+      "role": "progressbar"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "Spinner",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "size",
+          "type": "Float"
+        }
+      ],
+      "role": "progressbar"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "Avatar",
+      "props": [
+        {
+          "name": "name",
+          "type": "String"
+        },
+        {
+          "name": "size",
+          "type": "Float"
+        },
+        {
+          "name": "status",
+          "type": "String"
+        }
+      ],
+      "role": "image"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [
+        {
+          "name": "click",
+          "payload": []
+        }
+      ],
+      "name": "Button",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        },
+        {
+          "name": "variant",
+          "type": "String"
+        },
+        {
+          "name": "enabled",
+          "type": "Bool"
+        }
+      ],
+      "role": "button"
+    },
+    {
+      "children": false,
+      "content": true,
+      "events": [],
+      "name": "Text",
+      "props": [
+        {
+          "name": "content",
+          "type": "Text"
+        },
+        {
+          "name": "role",
+          "type": "String"
+        }
+      ],
+      "role": "text"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Glow",
+      "props": [
+        {
+          "name": "color",
+          "type": "String"
+        },
+        {
+          "name": "radius",
+          "type": "Float"
+        },
+        {
+          "name": "intensity",
+          "type": "Float"
+        }
+      ],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Column",
+      "props": [
+        {
+          "name": "gap",
+          "type": "Int"
+        },
+        {
+          "name": "label",
+          "type": "String"
+        }
+      ],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Row",
+      "props": [
+        {
+          "name": "gap",
+          "type": "Int"
+        },
+        {
+          "name": "label",
+          "type": "String"
+        }
+      ],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Grid",
+      "props": [
+        {
+          "name": "columns",
+          "type": {
+            "list": "Float"
+          }
+        }
+      ],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Stack",
+      "props": [],
+      "role": "group"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "Spacer",
+      "props": [],
+      "role": "presentation"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            {
+              "name": "value",
+              "type": "String"
+            }
+          ]
+        }
+      ],
+      "name": "TextField",
+      "props": [
+        {
+          "name": "value",
+          "type": "Text"
+        },
+        {
+          "name": "placeholder",
+          "type": "String"
+        },
+        {
+          "name": "label",
+          "type": "String"
+        }
+      ],
+      "role": "textbox"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [
+        {
+          "name": "change",
+          "payload": [
+            {
+              "name": "value",
+              "type": "String"
+            }
+          ]
+        },
+        {
+          "name": "submit",
+          "payload": []
+        }
+      ],
+      "name": "CodeEditor",
+      "props": [
+        {
+          "name": "value",
+          "type": "Text"
+        },
+        {
+          "name": "language",
+          "type": "String"
+        },
+        {
+          "name": "placeholder",
+          "type": "String"
+        },
+        {
+          "name": "label",
+          "type": "String"
+        }
+      ],
+      "role": "textbox"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "Divider",
+      "props": [
+        {
+          "name": "label",
+          "type": "String"
+        }
+      ],
+      "role": "separator"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Scroll",
+      "props": [],
+      "role": "group"
+    },
+    {
+      "children": true,
+      "content": false,
+      "events": [],
+      "name": "Link",
+      "props": [
+        {
+          "name": "label",
+          "type": "Text"
+        },
+        {
+          "name": "href",
+          "type": "String"
+        }
+      ],
+      "role": "link"
+    },
+    {
+      "children": false,
+      "content": true,
+      "events": [],
+      "name": "Markdown",
+      "props": [
+        {
+          "name": "content",
+          "type": "Text"
+        }
+      ],
+      "role": "text"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "CodeBlock",
+      "props": [
+        {
+          "name": "code",
+          "type": "Text"
+        },
+        {
+          "name": "title",
+          "type": "String"
+        },
+        {
+          "name": "language",
+          "type": "String"
+        }
+      ],
+      "role": "text"
+    },
+    {
+      "children": false,
+      "content": false,
+      "events": [],
+      "name": "Image",
+      "props": [
+        {
+          "name": "src",
+          "type": "String"
+        },
+        {
+          "name": "alt",
+          "type": "String"
+        }
+      ],
+      "role": "image"
+    }
+  ]
+}

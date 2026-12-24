@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build the self-contained `desktop` capability for the machine running this:
-# - Copies `catalog/v2.json` from `capabilities/serve/catalog/v2.json`
-#   (kept in sync with the element registry by `cargo test`)
+# - Copies the merged `grapheme-ui/v2` catalog into `catalog/v2.json`
 # - Builds the native window host into `bin/`
 # - With `--pack`: creates `dist/grapheme-desktop-<version>-<target>.tar.gz`
 #   and `dist/SHA256SUMS`
@@ -29,6 +28,7 @@ case "$TARGET" in *windows*) EXE=".exe" ;; esac
 echo "Building grapheme-desktop ($TARGET)..."
 cargo build --locked -p grapheme-desktop-host --release --features desktop
 mkdir -p "$CAP_DIR/bin" "$CAP_DIR/catalog"
+# Keep the bundled catalog identical to serve's merged `grapheme-ui/v2` document.
 cp "$ROOT/capabilities/serve/catalog/v2.json" "$CAP_DIR/catalog/v2.json"
 BIN="grapheme-desktop$EXE"
 cp "${CARGO_TARGET_DIR:-$ROOT/target}/release/$BIN" "$CAP_DIR/bin/$BIN"
@@ -38,6 +38,22 @@ if [ -n "$EXE" ]; then
   cp "$CAP_DIR/bin/$BIN" "$CAP_DIR/bin/grapheme-desktop"
 elif command -v strip >/dev/null 2>&1; then
   strip "$CAP_DIR/bin/$BIN"
+fi
+
+# Linux release binaries must actually contain the Wayland and X11 backends.
+# A build that skipped those headers still produces an ELF, then fails at
+# window creation. `strings` survives `strip`.
+if [ -z "$EXE" ] && [ "$(uname -s)" = "Linux" ]; then
+  # Do not use `grep -q` here: with pipefail, grep exiting early SIGPIPEs
+  # `strings` and the pipeline looks like a failed match.
+  if ! strings "$CAP_DIR/bin/$BIN" | grep 'winit-wayland' >/dev/null; then
+    echo "grapheme-desktop was built without the Wayland backend" >&2
+    exit 1
+  fi
+  if ! strings "$CAP_DIR/bin/$BIN" | grep 'winit-x11' >/dev/null; then
+    echo "grapheme-desktop was built without the X11/XCB backend" >&2
+    exit 1
+  fi
 fi
 ls -lh "$CAP_DIR/bin/"
 
@@ -52,6 +68,9 @@ if [ "$PACK" = "1" ]; then
   cp "$CAP_DIR/README.md" "$ROOT/LICENSE" "$STAGE/"
   cp "$CAP_DIR/bin/$BIN" "$STAGE/bin/"
   cp -R "$CAP_DIR/catalog" "$CAP_DIR/templates" "$STAGE/"
+  test -f "$STAGE/catalog/v2.json"
+  test -f "$STAGE/templates/app/app.gr"
+  test -f "$STAGE/templates/panel/app.gr"
   tar -czf "$DIST/$NAME.tar.gz" -C "$DIST" "$NAME"
   rm -rf "$STAGE"
   if command -v sha256sum >/dev/null 2>&1; then SHA=(sha256sum); else SHA=(shasum -a 256); fi

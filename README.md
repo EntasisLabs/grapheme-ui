@@ -27,7 +27,7 @@ host application / site
 
 - **Grapheme** never depends on `grapheme-ui` or `rndr`.
 - **rndr** never depends on `grapheme` or `grapheme-ui`.
-- **Crates.io dependencies:** `grapheme-ui 0.6.0` depends on `grapheme-{sdk,runtime,stdlib,artifact} 0.13.1` and `rndr* 0.9.1` from crates.io. The bundled `serve` capability (`serve-v0.6.0`) targets Grapheme CLI `>=0.14.0`.
+- **Crates.io dependencies:** `grapheme-ui 0.6.0` depends on `grapheme-{sdk,runtime,stdlib,artifact} 0.15.0` and `rndr* 0.9.1` from crates.io. The bundled `serve` capability (`serve-v0.6.0`) targets Grapheme CLI `>=0.14.0`.
 
 ## Quickstart
 
@@ -83,13 +83,15 @@ python3 -m http.server -d site-out 8000
 
 ### 3. Native desktop runner & headless Rust embedding
 
-Open a project in a native window from the stock `grapheme` CLI with the [`desktop` capability](capabilities/desktop/README.md):
+Open a project in a native window from the stock `grapheme` CLI with the [`desktop` capability](capabilities/desktop/README.md). From a checkout:
 
 ```bash
 ./capabilities/desktop/build.sh && grapheme install ./capabilities/desktop
 grapheme desktop init my-app
 grapheme desktop my-app --dev
 ```
+
+A prebuilt archive is `grapheme-desktop-<version>-<target>.tar.gz` on a `desktop-v*` GitHub release. `grapheme install desktop` needs that release plus a CLI change that lists the name and picks the archive for this platform. `grapheme install github:EntasisLabs/grapheme-ui` installs `serve`.
 
 Or run a single `.gr` file from this workspace (`--features desktop` requires a display):
 

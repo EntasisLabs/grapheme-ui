@@ -55,12 +55,23 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Install window libraries
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libfontconfig1-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libfontconfig1-dev \
+            libxcb1-dev \
+            libx11-dev
       - uses: Swatinem/rust-cache@v2
       - name: Clippy (desktop)
         run: cargo clippy --locked -p grapheme-ui -p grapheme-ui-cli -p counter-desktop -p embed -p guest-panel -p grapheme-desktop-host --all-targets --features desktop -- -D warnings
       - name: Test (desktop window options)
         run: cargo test --locked -p grapheme-ui --lib --features desktop desktop::tests
+      - name: Test (desktop host)
+        run: cargo test --locked -p grapheme-desktop-host --features desktop
 
   # PNG goldens need a software adapter. IR goldens run in the check job on
   # every OS; this job is the only one that links rndr_render's observe feature.
@@ -295,4 +306,113 @@ jobs:
           done
           grep -q "event: reload" "$TMPDIR/hmr.sse"
           curl -sf http://127.0.0.1:4189/ | grep -q "Full-stack Reloaded"
+
+  # Packs the native desktop capability, installs it with a stock grapheme
+  # CLI, scaffolds both templates, runs --check, and opens a window on Xvfb.
+  desktop-e2e:
+    name: desktop-e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install window libraries, Xvfb, and lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxkbcommon-x11-0 \
+            libwayland-dev \
+            libfontconfig1-dev \
+            libxcb1-dev \
+            libx11-dev \
+            xvfb \
+            x11-utils \
+            mesa-vulkan-drivers \
+            libvulkan1
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' | head -1)
+          test -n "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+      - name: Install stock grapheme CLI 0.15.0
+        run: |
+          curl -fsSL -o /tmp/grapheme-linux-x64 \
+            https://github.com/EntasisLabs/grapheme/releases/download/v0.15.0/grapheme-linux-x64
+          curl -fsSL -o /tmp/SHA256SUMS \
+            https://github.com/EntasisLabs/grapheme/releases/download/v0.15.0/SHA256SUMS
+          (cd /tmp && grep ' grapheme-linux-x64$' SHA256SUMS | sha256sum -c -)
+          chmod +x /tmp/grapheme-linux-x64
+          sudo mv /tmp/grapheme-linux-x64 /usr/local/bin/grapheme
+          grapheme --version | grep -q '0.15.0'
+      - name: Build and pack desktop
+        run: ./capabilities/desktop/build.sh --pack
+      - name: Install, scaffold, check, and open a window
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          set -euo pipefail
+          TARBALL="$(ls capabilities/desktop/dist/grapheme-desktop-*-x86_64-unknown-linux-gnu.tar.gz | head -n1)"
+          SHA256="$(sha256sum "$TARBALL" | awk '{print $1}')"
+          TMPDIR="$(mktemp -d)"
+          trap 'kill ${PID_APP:-} ${PID_PANEL:-} 2>/dev/null || true; rm -rf "$TMPDIR"' EXIT
+          export GRAPHEME_HOME="$TMPDIR/home"
+
+          tar -tzf "$TARBALL" | grep 'catalog/v2.json' >/dev/null
+          tar -tzf "$TARBALL" | grep 'templates/app/app.gr' >/dev/null
+          tar -tzf "$TARBALL" | grep 'templates/panel/app.gr' >/dev/null
+          tar -tzf "$TARBALL" | grep 'bin/grapheme-desktop' >/dev/null
+
+          grapheme install "$TARBALL" --sha256 "$SHA256"
+          grapheme --help 2>&1 | grep desktop >/dev/null
+          grapheme desktop init "$TMPDIR/my-app"
+          grapheme desktop init "$TMPDIR/my-panel" --template panel
+          grapheme desktop "$TMPDIR/my-app" --check | grep '^ok: ' >/dev/null
+          grapheme desktop "$TMPDIR/my-panel" --check | grep '^ok: ' >/dev/null
+
+          if grapheme desktop "$TMPDIR/my-app" --bogus >/dev/null 2>&1; then
+            echo "expected unknown flag to fail"
+            exit 1
+          fi
+          if grapheme desktop "$TMPDIR/does-not-exist" --check >/dev/null 2>&1; then
+            echo "expected missing directory to fail"
+            exit 1
+          fi
+          if env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET \
+            grapheme desktop "$TMPDIR/my-app" >/dev/null 2>&1; then
+            echo "expected missing display to fail"
+            exit 1
+          fi
+
+          xvfb-run -a bash -c '
+            set -euo pipefail
+            grapheme desktop "$1" >"$2" 2>&1 &
+            PID=$!
+            found=0
+            for _ in $(seq 1 40); do
+              if grep panicked "$2" >/dev/null 2>&1; then
+                cat "$2"
+                echo "panel window panicked"
+                exit 1
+              fi
+              if xwininfo -root -tree 2>/dev/null | grep grapheme-desktop >/dev/null; then
+                found=1
+                break
+              fi
+              sleep 0.25
+            done
+            if ! kill -0 "$PID" 2>/dev/null; then
+              cat "$2"
+              echo "panel window exited"
+              exit 1
+            fi
+            if [ "$found" != 1 ]; then
+              cat "$2"
+              echo "panel window did not appear"
+              exit 1
+            fi
+            kill "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+          ' bash "$TMPDIR/my-panel" "$TMPDIR/panel.log"
 
