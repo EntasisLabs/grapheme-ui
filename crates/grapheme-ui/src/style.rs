@@ -14,8 +14,8 @@ use grapheme_runtime::{
 };
 use rndr_core::{
     Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Hidden, Input, Items,
-    Justify, Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Spans,
-    Sticky, TextOverflow, TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed,
+    Justify, Label, LabelBox, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size,
+    Spans, Sticky, TextOverflow, TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed,
     system_appearance,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
@@ -358,6 +358,11 @@ struct RestLayout {
 
 impl rndr_core::Component for RestLayout {}
 
+/// Original `LabelBox` captured before applying leaf-label margin insets.
+#[derive(Clone, Copy, Debug)]
+struct RestLabelBox(Option<LabelBox>);
+impl rndr_core::Component for RestLabelBox {}
+
 /// Authored style, reapplied when the viewport width or height changes.
 #[derive(Clone, Debug)]
 struct AuthoredStyle(Style);
@@ -567,6 +572,37 @@ fn apply_box(world: &mut World, entity: Entity, style: &ResolvedStyle, full: &St
         Some(_) | None => {
             if world.has::<Padding>(entity) {
                 world.remove::<Padding>(entity);
+            }
+        }
+    }
+    if world.has::<Label>(entity) {
+        let apply_margin = style.paint.fill.is_none() && style.border_width.is_none();
+        if apply_margin && let Some(margin) = style.margin {
+            let base = if let Some(rest) = world.get::<RestLabelBox>(entity) {
+                rest.0
+            } else {
+                let current = world.get::<LabelBox>(entity).copied();
+                world.insert(entity, RestLabelBox(current));
+                current
+            };
+            let rest = base.unwrap_or_default();
+            world.insert(
+                entity,
+                LabelBox {
+                    inset_x: rest.inset_x + (margin.left + margin.right) * 0.5,
+                    inset_y: rest.inset_y + (margin.top + margin.bottom) * 0.5,
+                    min_height: rest.min_height + margin.top + margin.bottom,
+                },
+            );
+        } else if let Some(rest) = world.get::<RestLabelBox>(entity).copied() {
+            world.remove::<RestLabelBox>(entity);
+            match rest.0 {
+                Some(lb) => {
+                    world.insert(entity, lb);
+                }
+                None => {
+                    world.remove::<LabelBox>(entity);
+                }
             }
         }
     }

@@ -450,9 +450,11 @@ fn non_auto_margins_apply_to_unfilled_elements() {
         mutation Keep on S { apply { n: $n } }
         view V on S {
             Column {
+                plain: Text(content: "Plain")
                 spaced: Text(content: "Spaced") {
                     style { margin: { top: 18, bottom: 6 } }
                 }
+                after: Text(content: "After")
                 filled: Column {
                     style { fill: "#112233", padding: 8, margin: { top: 20 } }
                     Text(content: "Inside")
@@ -465,12 +467,17 @@ fn non_auto_margins_apply_to_unfilled_elements() {
     ui.settle().unwrap();
 
     ui.with_surface(|surface, world| {
-        let spaced = surface
-            .projected_nodes(world)
-            .into_iter()
-            .find(|node| node.key.ends_with("/spaced"))
-            .expect("spaced")
-            .entity;
+        let find = |suffix: &str| {
+            surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with(suffix))
+                .expect(suffix)
+                .entity
+        };
+        let plain = find("/plain");
+        let spaced = find("/spaced");
+        let after = find("/after");
         let pad = world
             .get::<rndr_core::Padding>(spaced)
             .copied()
@@ -478,12 +485,19 @@ fn non_auto_margins_apply_to_unfilled_elements() {
         assert!((pad.top - 18.0).abs() < 0.01, "{pad:?}");
         assert!((pad.bottom - 6.0).abs() < 0.01, "{pad:?}");
 
-        let filled = surface
-            .projected_nodes(world)
-            .into_iter()
-            .find(|node| node.key.ends_with("/filled"))
-            .expect("filled")
-            .entity;
+        let plain_rect = world.get::<rndr_core::Rect>(plain).copied().unwrap();
+        let spaced_rect = world.get::<rndr_core::Rect>(spaced).copied().unwrap();
+        let after_rect = world.get::<rndr_core::Rect>(after).copied().unwrap();
+        assert!(
+            spaced_rect.h >= plain_rect.h + 23.0,
+            "vertical margin grows Text height: plain={plain_rect:?} spaced={spaced_rect:?}"
+        );
+        assert!(
+            after_rect.y >= spaced_rect.y + plain_rect.h + 23.0,
+            "vertical margin shifts sibling down: spaced={spaced_rect:?} after={after_rect:?}"
+        );
+
+        let filled = find("/filled");
         let layout = world.get::<rndr_core::Layout>(filled).copied().unwrap();
         assert!(
             (layout.padding - 8.0).abs() < 0.01,
