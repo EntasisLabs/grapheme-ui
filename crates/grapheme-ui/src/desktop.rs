@@ -9,7 +9,9 @@
 use std::fmt;
 use std::path::Path;
 
-use rndr_core::{App, Entity, Layout, LogicalSize, Size, WindowConfig};
+use rndr_core::{
+    App, Color, Entity, Layout, LogicalSize, Padding, Parent, Scroll, Size, WindowConfig, World,
+};
 
 use crate::guest::GuestError;
 use crate::shell::{Shell, install_dev_reload};
@@ -143,8 +145,10 @@ pub fn dev_file_with(shell: Shell, path: &Path, glyph: Option<&str>) -> Result<(
     }
 }
 
-/// Window titled with the mounted glyph, a padded column filling it, and the
-/// program mounted and driven under that column. Returns the guest root.
+/// Window titled with the mounted glyph, a column filling it (full-bleed when
+/// the mounted root scrolls or paints its own surface, otherwise comfortably
+/// padded), and the program mounted and driven under that column. Returns the
+/// guest root.
 fn open(
     shell: Shell,
     title_suffix: &str,
@@ -155,22 +159,37 @@ fn open(
     let mut app = App::new();
     install(&mut app);
     let parent = app.world_mut().spawn((Layout {
-        padding: 24.0,
+        padding: 16.0,
         gap: 8.0,
         width: Size::Fill,
         height: Size::Fill,
         ..Layout::column()
     },));
     let guest = shell.mount(app.world_mut(), parent, source, file, glyph)?;
+    let root = guest.root();
+    if is_full_bleed_root(app.world(), root)
+        && let Some(layout) = app.world_mut().get_mut::<Layout>(parent)
+    {
+        layout.padding = 0.0;
+        layout.gap = 0.0;
+    }
     app.world_mut().insert_resource(WindowConfig {
         title: format!("{}{title_suffix}", guest.glyph()),
-        size: LogicalSize::new(520.0, 640.0),
-        min_size: Some(LogicalSize::new(320.0, 240.0)),
+        size: LogicalSize::new(1200.0, 820.0),
+        min_size: Some(LogicalSize::new(640.0, 480.0)),
         ..WindowConfig::default()
     });
-    let root = guest.root();
     guest.drive(&mut app)?;
     Ok((app, root))
+}
+
+fn is_full_bleed_root(world: &World, guest_root: Entity) -> bool {
+    world.entities_with::<Parent>().into_iter().any(|entity| {
+        world.get::<Parent>(entity).map(|p| p.entity) == Some(guest_root)
+            && (world.has::<Scroll>(entity)
+                || world.has::<Color>(entity)
+                || world.has::<Padding>(entity))
+    })
 }
 
 fn read(path: &Path) -> Result<String, RunFileError> {

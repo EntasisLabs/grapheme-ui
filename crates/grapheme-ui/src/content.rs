@@ -52,6 +52,11 @@ struct LinkPress {
     entity: Option<Entity>,
 }
 
+/// Currently pressed `Link` entity, if a left-button press started on one.
+pub(crate) fn pressed_link(world: &World) -> Option<Entity> {
+    world.resource::<LinkPress>().and_then(|press| press.entity)
+}
+
 struct ContentInstalled;
 
 /// `MarkdownPlugin`, selectable text, and the link opener. Once per app.
@@ -249,6 +254,15 @@ pub(crate) fn refresh_link_ink(world: &mut World, entity: Entity) {
         span = span.underline();
     }
     world.insert(entity, Spans { runs: vec![span] });
+}
+
+/// Restore a `Link` to its theme default ink and refresh its underline spans.
+pub(crate) fn reset_link_ink(world: &mut World, entity: Entity) {
+    let color = link_color(world);
+    if let Some(label) = world.get_mut::<Label>(entity) {
+        label.color = Some(color);
+    }
+    refresh_link_ink(world, entity);
 }
 
 fn paint_link(world: &mut World, entity: Entity) {

@@ -442,3 +442,405 @@ fn integer_line_height_uses_resolved_fluid_font_size() {
         vw_int.line_height
     );
 }
+
+#[test]
+fn non_auto_margins_apply_to_unfilled_elements() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                plain: Text(content: "Plain")
+                spaced: Text(content: "Spaced") {
+                    style { margin: { top: 18, bottom: 6 } }
+                }
+                after: Text(content: "After")
+                filled: Column {
+                    style { fill: "#112233", padding: 8, margin: { top: 20 } }
+                    Text(content: "Inside")
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let find = |suffix: &str| {
+            surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with(suffix))
+                .expect(suffix)
+                .entity
+        };
+        let plain = find("/plain");
+        let spaced = find("/spaced");
+        let after = find("/after");
+        let pad = world
+            .get::<rndr_core::Padding>(spaced)
+            .copied()
+            .expect("margin padding");
+        assert!((pad.top - 18.0).abs() < 0.01, "{pad:?}");
+        assert!((pad.bottom - 6.0).abs() < 0.01, "{pad:?}");
+
+        let plain_rect = world.get::<rndr_core::Rect>(plain).copied().unwrap();
+        let spaced_rect = world.get::<rndr_core::Rect>(spaced).copied().unwrap();
+        let after_rect = world.get::<rndr_core::Rect>(after).copied().unwrap();
+        assert!(
+            spaced_rect.h >= plain_rect.h + 23.0,
+            "vertical margin grows Text height: plain={plain_rect:?} spaced={spaced_rect:?}"
+        );
+        assert!(
+            after_rect.y >= spaced_rect.y + plain_rect.h + 23.0,
+            "vertical margin shifts sibling down: spaced={spaced_rect:?} after={after_rect:?}"
+        );
+
+        let filled = find("/filled");
+        let layout = world.get::<rndr_core::Layout>(filled).copied().unwrap();
+        assert!(
+            (layout.padding - 8.0).abs() < 0.01,
+            "filled box keeps authored padding only: {layout:?}"
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn authored_button_chrome_overrides_default_face_padding_border_radius_and_font() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Inc on S { apply { n: $n + 1 } }
+        view V on S {
+            Column {
+                btn: Button(label: "run") {
+                    on click: Inc
+                    style {
+                        padding: 0
+                        radius: 2
+                        border: { width: 0, color: "#000000" }
+                        fill: "#1e1d1a"
+                        color: "#ece8df"
+                        font: "IBM Plex Mono"
+                        transform: uppercase
+                    }
+                }
+            }
+        }
+        glyph App on S { expose Inc V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let root = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/btn"))
+            .expect("btn")
+            .entity;
+        let mut stack = vec![root];
+        let mut label = None;
+        while let Some(cur) = stack.pop() {
+            if world.get::<rndr_core::Label>(cur).is_some() {
+                label = Some(cur);
+                break;
+            }
+            stack.extend(rndr_core::children_of(world, cur));
+        }
+        let label = label.expect("button label");
+        let face = world
+            .get::<rndr_core::Parent>(label)
+            .expect("button face")
+            .entity;
+
+        let face_layout = world.get::<rndr_core::Layout>(face).copied().unwrap();
+        assert!((face_layout.padding - 0.0).abs() < 0.01, "{face_layout:?}");
+        assert!(
+            !world.has::<rndr_core::Border>(face),
+            "zero-width border strips default face border"
+        );
+        assert_eq!(world.get::<rndr_core::Radius>(face).map(|r| r.0), Some(2.0));
+
+        let ts = world.get::<rndr_core::TextStyle>(label).cloned().unwrap();
+        assert_eq!(ts.family, "IBM Plex Mono");
+        let lbl = world.get::<rndr_core::Label>(label).unwrap();
+        assert_eq!(lbl.text, "RUN");
+    })
+    .unwrap();
+}
+
+#[test]
+fn link_hover_updates_fill_and_span_ink() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        decoration: none
+                        fill: "#1f3528"
+                        color: "#f5f2ea"
+                        hover { fill: "#172a1f", color: "#a8d5b3" }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    let (rect, before_fill, before_span_color) = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            (
+                world.get::<rndr_core::Rect>(e).copied().expect("cta rect"),
+                world.get::<rndr_core::Color>(e).copied().unwrap(),
+                world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            )
+        })
+        .unwrap();
+
+    ui.with_surface(|_, world| {
+        world
+            .resource_mut::<rndr_core::Input>()
+            .unwrap()
+            .pointer
+            .position = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let (after_fill, after_span_color) = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            (
+                world.get::<rndr_core::Color>(e).copied().unwrap(),
+                world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            )
+        })
+        .unwrap();
+
+    assert_ne!(
+        before_span_color, after_span_color,
+        "hover updated Link span ink"
+    );
+    assert_ne!(before_fill, after_fill, "hover updated Link fill");
+}
+
+#[test]
+fn link_pressed_state_activates_on_pointer_press() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        decoration: none
+                        fill: "#1f3528"
+                        color: "#f5f2ea"
+                        hover { fill: "#172a1f", color: "#a8d5b3" }
+                        pressed { fill: "#0e1a13", color: "#ffffff" }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    let rect = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            world.get::<rndr_core::Rect>(e).copied().expect("cta rect")
+        })
+        .unwrap();
+
+    ui.with_surface(|_, world| {
+        let input = world.resource_mut::<rndr_core::Input>().unwrap();
+        input.pointer.position = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+        input.pointer.pressed = true;
+        input.pointer.button = rndr_core::PointerButton::Left;
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let pressed_fill = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            world.get::<rndr_core::Color>(e).copied().unwrap()
+        })
+        .unwrap();
+
+    assert!(
+        (pressed_fill.r - (0x0e as f32 / 255.0)).abs() < 0.01,
+        "expected pressed fill #0e1a13, got {pressed_fill:?}"
+    );
+}
+
+#[test]
+fn link_hover_without_base_colors_clears_on_pointer_leave() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        hover { fill: "#172a1f", color: "#a8d5b3" }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    let (rect, initial_ink) = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            assert!(!world.has::<rndr_core::Color>(e));
+            (
+                world.get::<rndr_core::Rect>(e).copied().expect("cta rect"),
+                world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            )
+        })
+        .unwrap();
+
+    ui.with_surface(|_, world| {
+        world
+            .resource_mut::<rndr_core::Input>()
+            .unwrap()
+            .pointer
+            .position = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let e = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/cta"))
+            .expect("cta")
+            .entity;
+        assert!(world.has::<rndr_core::Color>(e), "hover inserted fill");
+        assert_ne!(
+            world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            initial_ink
+        );
+    })
+    .unwrap();
+
+    ui.with_surface(|_, world| {
+        world
+            .resource_mut::<rndr_core::Input>()
+            .unwrap()
+            .pointer
+            .position = [rect.x + rect.w + 50.0, rect.y + rect.h + 50.0];
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let e = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/cta"))
+            .expect("cta")
+            .entity;
+        assert!(
+            !world.has::<rndr_core::Color>(e),
+            "hover fill cleared after pointer leaves"
+        );
+        assert_eq!(
+            world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            initial_ink,
+            "hover ink restored to default link color"
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn stateful_link_updates_typography_across_breakpoints() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        font: "IBM Plex Sans"
+                        hover { fill: "#172a1f" }
+                        below(500) {
+                            font: "IBM Plex Mono"
+                            letter_spacing: 0.1
+                        }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui =
+        Harness::mount_in(program, Some("App"), rndr_core::Viewport::new(800.0, 600.0)).unwrap();
+    ui.settle().unwrap();
+
+    let read_style = |ui: &mut Harness| {
+        ui.with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            world.get::<rndr_core::TextStyle>(e).cloned().unwrap()
+        })
+        .unwrap()
+    };
+
+    let wide = read_style(&mut ui);
+    assert_eq!(wide.family, "IBM Plex Sans");
+
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(400.0, 600.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let narrow = read_style(&mut ui);
+    assert_eq!(narrow.family, "IBM Plex Mono");
+    assert!(narrow.letter_spacing > 0.0, "{narrow:?}");
+}

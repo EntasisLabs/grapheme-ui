@@ -14,8 +14,8 @@ use grapheme_runtime::{
 };
 use rndr_core::{
     Absolute, Align, AlignSelf, App, Axis, Border, Color, Entity, Focus, Hidden, Input, Items,
-    Justify, Label, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size, Sticky,
-    TextOverflow, TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed,
+    Justify, Label, LabelBox, Layout, MaxSize, Opacity, Padding, Parent, Radius, Schedule, Size,
+    Spans, Sticky, TextOverflow, TextStyle, Viewport, World, Wrap, hit_test, interaction_pressed,
     system_appearance,
 };
 use rndr_ui::{Appearance, Token, UiTheme};
@@ -243,6 +243,8 @@ pub(crate) struct Style {
     opacity: Option<f32>,
     /// Horizontal `auto` margins center on the cross axis.
     margin_x_auto: bool,
+    /// Non-auto margin edges (px or fluid).
+    margin: Option<EdgesVal>,
     font: Option<String>,
     /// Authored `line_height`, resolved against the active font size.
     line_height: Option<LineHeight>,
@@ -283,6 +285,7 @@ struct ResolvedStyle {
     border_color: Option<StyleColor>,
     opacity: Option<f32>,
     margin_x_auto: bool,
+    margin: Option<Edges>,
     font: Option<String>,
     line_ratio: Option<f32>,
     letter_spacing_em: Option<f32>,
@@ -297,6 +300,15 @@ impl ResolvedStyle {
             || self.pressed.is_some()
             || self.focused.is_some()
             || self.disabled.is_some()
+    }
+
+    fn has_button_chrome(&self) -> bool {
+        self.padding.is_some()
+            || self.radius.is_some()
+            || self.border_width.is_some()
+            || self.font.is_some()
+            || self.line_ratio.is_some()
+            || self.letter_spacing_em.is_some()
     }
 }
 
@@ -346,6 +358,11 @@ struct RestLayout {
 
 impl rndr_core::Component for RestLayout {}
 
+/// Original `LabelBox` captured before applying leaf-label margin insets.
+#[derive(Clone, Copy, Debug)]
+struct RestLabelBox(Option<LabelBox>);
+impl rndr_core::Component for RestLabelBox {}
+
 /// Authored style, reapplied when the viewport width or height changes.
 #[derive(Clone, Debug)]
 struct AuthoredStyle(Style);
@@ -368,6 +385,16 @@ impl Style {
             || self.pressed.is_some()
             || self.focused.is_some()
             || self.disabled.is_some()
+    }
+
+    fn has_button_chrome(&self) -> bool {
+        self.padding.is_some()
+            || self.radius.is_some()
+            || self.border_width.is_some()
+            || self.font.is_some()
+            || self.line_height.is_some()
+            || self.letter_spacing_em.is_some()
+            || self.transform.is_some()
     }
 
     fn has_viewport_length(&self) -> bool {
@@ -396,6 +423,10 @@ impl Style {
                 .is_some_and(LengthVal::is_viewport_dependent)
             || self
                 .padding
+                .as_ref()
+                .is_some_and(EdgesVal::is_viewport_dependent)
+            || self
+                .margin
                 .as_ref()
                 .is_some_and(EdgesVal::is_viewport_dependent)
             || self
@@ -481,8 +512,27 @@ pub(crate) fn sync_box(world: &mut World, entity: Entity, style: &Style) {
     apply_box(world, entity, &resolved, style);
 }
 
+fn effective_padding(style: &ResolvedStyle) -> Option<Edges> {
+    let apply_margin = style.paint.fill.is_none() && style.border_width.is_none();
+    match (
+        style.padding,
+        if apply_margin { style.margin } else { None },
+    ) {
+        (Some(p), Some(m)) => Some(Edges {
+            top: p.top + m.top,
+            right: p.right + m.right,
+            bottom: p.bottom + m.bottom,
+            left: p.left + m.left,
+        }),
+        (Some(p), None) => Some(p),
+        (None, Some(m)) => Some(m),
+        (None, None) => None,
+    }
+}
+
 fn apply_box(world: &mut World, entity: Entity, style: &ResolvedStyle, full: &Style) {
     remember_rest(world, entity, style);
+    let insets = effective_padding(style);
     if let Some(layout) = world.get_mut::<Layout>(entity) {
         if let Some(gap) = style.gap {
             layout.gap = gap;
@@ -499,15 +549,15 @@ fn apply_box(world: &mut World, entity: Entity, style: &ResolvedStyle, full: &St
         if let Some(min_height) = style.min_height {
             layout.min_height = min_height;
         }
-        if let Some(padding) = style.padding
+        if let Some(padding) = insets
             && padding.uniform().is_some()
         {
             layout.padding = padding.top;
-        } else if style.padding.is_some() {
+        } else if insets.is_some() {
             layout.padding = 0.0;
         }
     }
-    match style.padding {
+    match insets {
         Some(padding) if padding.uniform().is_none() => {
             world.insert(
                 entity,
@@ -522,6 +572,37 @@ fn apply_box(world: &mut World, entity: Entity, style: &ResolvedStyle, full: &St
         Some(_) | None => {
             if world.has::<Padding>(entity) {
                 world.remove::<Padding>(entity);
+            }
+        }
+    }
+    if world.has::<Label>(entity) {
+        let apply_margin = style.paint.fill.is_none() && style.border_width.is_none();
+        if apply_margin && let Some(margin) = style.margin {
+            let base = if let Some(rest) = world.get::<RestLabelBox>(entity) {
+                rest.0
+            } else {
+                let current = world.get::<LabelBox>(entity).copied();
+                world.insert(entity, RestLabelBox(current));
+                current
+            };
+            let rest = base.unwrap_or_default();
+            world.insert(
+                entity,
+                LabelBox {
+                    inset_x: rest.inset_x + (margin.left + margin.right) * 0.5,
+                    inset_y: rest.inset_y + (margin.top + margin.bottom) * 0.5,
+                    min_height: rest.min_height + margin.top + margin.bottom,
+                },
+            );
+        } else if let Some(rest) = world.get::<RestLabelBox>(entity).copied() {
+            world.remove::<RestLabelBox>(entity);
+            match rest.0 {
+                Some(lb) => {
+                    world.insert(entity, lb);
+                }
+                None => {
+                    world.remove::<LabelBox>(entity);
+                }
             }
         }
     }
@@ -581,7 +662,7 @@ fn remember_rest(world: &mut World, entity: Entity, style: &ResolvedStyle) {
         if style.gap.is_some() && rest.gap.is_none() {
             rest.gap = Some(layout.gap);
         }
-        if style.padding.is_some() && rest.padding.is_none() {
+        if (style.padding.is_some() || style.margin.is_some()) && rest.padding.is_none() {
             rest.padding = Some(layout.padding);
         }
     }
@@ -646,6 +727,7 @@ fn apply_extras(world: &mut World, entity: Entity, style: &ResolvedStyle, full: 
         layout.gap = gap;
     }
     if style.padding.is_none()
+        && style.margin.is_none()
         && let Some(padding) = rest.padding
         && let Some(layout) = world.get_mut::<Layout>(entity)
     {
@@ -821,6 +903,103 @@ fn remember(world: &mut World, entity: Entity, color: Option<StyleColor>, fill: 
     }
 }
 
+fn apply_button_chrome(
+    world: &mut World,
+    root: Entity,
+    face: Entity,
+    label: Entity,
+    style: &ResolvedStyle,
+    full: &Style,
+) {
+    if let Some(padding) = style.padding {
+        if let Some(layout) = world.get_mut::<Layout>(root) {
+            layout.padding = 0.0;
+        }
+        if world.has::<Padding>(root) {
+            world.remove::<Padding>(root);
+        }
+        if let Some(layout) = world.get_mut::<Layout>(face) {
+            layout.padding = padding.uniform().unwrap_or(0.0);
+        }
+        if padding.uniform().is_none() {
+            world.insert(
+                face,
+                Padding {
+                    top: padding.top,
+                    right: padding.right,
+                    bottom: padding.bottom,
+                    left: padding.left,
+                },
+            );
+        } else if world.has::<Padding>(face) {
+            world.remove::<Padding>(face);
+        }
+    }
+    if let Some(radius) = style.radius {
+        if world.has::<Radius>(root) {
+            world.remove::<Radius>(root);
+        }
+        world.insert(face, Radius(radius));
+    }
+    if let Some(width) = style.border_width {
+        if world.has::<Border>(root) {
+            world.remove::<Border>(root);
+        }
+        if width <= 0.0 {
+            if world.has::<Border>(face) {
+                world.remove::<Border>(face);
+            }
+            if let Some(border_wrap) = world
+                .get::<Parent>(face)
+                .map(|p| p.entity)
+                .filter(|&wrap| wrap != root)
+            {
+                if let Some(layout) = world.get_mut::<Layout>(border_wrap) {
+                    layout.padding = 0.0;
+                }
+                world.insert(border_wrap, Color::rgba(0.0, 0.0, 0.0, 0.0));
+                if world.has::<Border>(border_wrap) {
+                    world.remove::<Border>(border_wrap);
+                }
+            }
+        } else if let Some(color) = style.border_color {
+            let theme = world.resource::<UiTheme>().cloned().unwrap_or_default();
+            world.insert(
+                face,
+                Border {
+                    color: color.resolve(&theme),
+                    width,
+                },
+            );
+        }
+    }
+    if style.font.is_some()
+        || style.line_ratio.is_some()
+        || style.letter_spacing_em.is_some()
+        || style.paint.font_size.is_some()
+        || style.paint.weight.is_some()
+    {
+        let mut text = world.get::<TextStyle>(label).cloned().unwrap_or_default();
+        if let Some(size) = style.paint.font_size {
+            text.size = size;
+        }
+        if let Some(weight) = style.paint.weight {
+            text.weight = weight;
+        }
+        if let Some(font) = &style.font {
+            text.family = font.clone();
+        }
+        if let Some(ratio) = style.line_ratio {
+            text.line_height = Some(ratio);
+        }
+        if let Some(em) = style.letter_spacing_em {
+            text.letter_spacing = em * text.size;
+        }
+        world.insert(label, text);
+    }
+    sync_text(world, label, full);
+}
+
 /// Record interaction paints for a button. `face` is the control's filled child.
 pub(crate) fn sync_button(
     world: &mut World,
@@ -832,7 +1011,20 @@ pub(crate) fn sync_button(
 ) {
     sync_box(world, root, style);
     let resolved = resolve_style(style, viewport_size(world));
-    if !resolved.paints_button() && !style.below.iter().any(|item| item.style.paints_button()) {
+    apply_button_chrome(world, root, face, label, &resolved, style);
+    let has_chrome = resolved.has_button_chrome()
+        || style.transform.is_some()
+        || style
+            .below
+            .iter()
+            .any(|item| item.style.has_button_chrome());
+    if has_chrome {
+        world.insert(root, AuthoredStyle(style.clone()));
+    }
+    if !resolved.paints_button()
+        && !has_chrome
+        && !style.below.iter().any(|item| item.style.paints_button())
+    {
         if world.has::<ButtonStyle>(root) {
             world.remove::<ButtonStyle>(root);
         }
@@ -851,6 +1043,42 @@ pub(crate) fn sync_button(
             disabled: resolved.disabled,
         },
     );
+}
+
+/// Apply authored layout, typography, decoration, and hover/pressed/focused paint states to a `Link`.
+pub(crate) fn sync_link(world: &mut World, entity: Entity, style: &Style) {
+    sync_box(world, entity, style);
+    sync_paint(world, entity, style);
+    sync_text(world, entity, style);
+    let resolved = resolve_style(style, viewport_size(world));
+    let has_states = resolved.hover.is_some()
+        || resolved.pressed.is_some()
+        || resolved.focused.is_some()
+        || resolved.disabled.is_some()
+        || style.below.iter().any(|item| {
+            item.style.hover.is_some()
+                || item.style.pressed.is_some()
+                || item.style.focused.is_some()
+                || item.style.disabled.is_some()
+        });
+    if has_states {
+        world.insert(
+            entity,
+            ButtonStyle {
+                face: entity,
+                label: entity,
+                enabled: true,
+                rest: resolved.paint,
+                hover: resolved.hover,
+                pressed: resolved.pressed,
+                focused: resolved.focused,
+                disabled: resolved.disabled,
+            },
+        );
+    } else if world.has::<ButtonStyle>(entity) {
+        world.remove::<ButtonStyle>(entity);
+    }
+    crate::content::refresh_link_ink(world, entity);
 }
 
 /// Fill currently painted for `entity`: a button's face, or the entity itself.
@@ -962,6 +1190,7 @@ fn resolve_style(style: &Style, viewport: (f32, f32)) -> ResolvedStyle {
         border_color: active.border_color,
         opacity: active.opacity,
         margin_x_auto: active.margin_x_auto,
+        margin: active.margin.as_ref().map(|edges| edges.resolve(viewport)),
         font: active.font,
         line_ratio,
         letter_spacing_em: active.letter_spacing_em,
@@ -1047,6 +1276,12 @@ fn overlay(base: &mut Style, over: &Style) {
     if over.whitespace.is_some() {
         base.whitespace = over.whitespace;
     }
+    if over.margin.is_some() {
+        base.margin.clone_from(&over.margin);
+    }
+    if over.margin_x_auto {
+        base.margin_x_auto = true;
+    }
     if over.decoration.is_some() {
         base.decoration = over.decoration;
     }
@@ -1107,7 +1342,22 @@ fn apply_breakpoints(world: &mut World) {
             button.pressed = resolved.pressed;
             button.focused = resolved.focused;
             button.disabled = resolved.disabled;
+            if button.face != entity {
+                apply_button_chrome(
+                    world,
+                    entity,
+                    button.face,
+                    button.label,
+                    &resolved,
+                    &style.0,
+                );
+            } else {
+                apply_paint(world, entity, &resolved);
+            }
             world.insert(entity, button);
+            if button.face == entity || world.has::<LinkUnderline>(entity) {
+                crate::content::refresh_link_ink(world, entity);
+            }
         } else {
             apply_paint(world, entity, &resolved);
             if world.has::<LinkUnderline>(entity) {
@@ -1148,6 +1398,9 @@ fn apply_authored_style(world: &mut World) {
         if let Some(label) = world.get_mut::<Label>(entity) {
             label.color = Some(color.resolve(&theme));
         }
+        if world.has::<Spans>(entity) {
+            crate::content::refresh_link_ink(world, entity);
+        }
     }
     // After themed fills, so a button state wins over the resting colour.
     apply_buttons(world, &theme);
@@ -1171,13 +1424,31 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
         .and_then(|at| hit_test(world, at[0], at[1]))
         .and_then(|hit| ancestor_button(world, hit));
     let roots = world.entities_with::<ButtonStyle>();
+    let viewport = viewport_size(world);
     for root in roots {
         let Some(style) = world.get::<ButtonStyle>(root).copied() else {
             continue;
         };
+        if style.face != root
+            && let Some(authored) = world.get::<AuthoredStyle>(root).cloned()
+        {
+            let resolved = resolve_style(&authored.0, viewport);
+            apply_button_chrome(world, root, style.face, style.label, &resolved, &authored.0);
+        }
+        let is_link = style.face == root;
+        let is_pressed = if is_link {
+            crate::content::pressed_link(world) == Some(root)
+                || (hovered == Some(root)
+                    && world.resource::<Input>().is_some_and(|input| {
+                        input.pointer.pressed
+                            && input.pointer.button == rndr_core::PointerButton::Left
+                    }))
+        } else {
+            interaction_pressed(world, root)
+        };
         let state = if !style.enabled {
             style.disabled
-        } else if interaction_pressed(world, root) {
+        } else if is_pressed {
             style.pressed
         } else if hovered == Some(root) {
             style.hover
@@ -1189,11 +1460,18 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
         let paint = state.unwrap_or_default().over(style.rest);
         if let Some(fill) = paint.fill {
             world.insert(style.face, fill.resolve(theme));
+        } else if is_link && world.has::<Color>(style.face) {
+            world.remove::<Color>(style.face);
         }
         if let Some(ink) = paint.ink
             && let Some(label) = world.get_mut::<Label>(style.label)
         {
             label.color = Some(ink.resolve(theme));
+            if world.has::<Spans>(style.label) {
+                crate::content::refresh_link_ink(world, style.label);
+            }
+        } else if is_link {
+            crate::content::reset_link_ink(world, style.label);
         }
         if paint.font_size.is_some() || paint.weight.is_some() {
             let mut text = world
@@ -1443,10 +1721,11 @@ fn box_fields(
     if let Some(margin) = &slots.fluid.margin {
         style.margin_x_auto = matches!(margin.left, Some(FluidMarginEdge::Auto))
             || matches!(margin.right, Some(FluidMarginEdge::Auto));
+        style.margin = fluid_margin_edges(margin)?;
     } else if let Some(margin) = slots.margin {
         style.margin_x_auto = matches!(margin.left, Some(StyleLength::Auto))
             || matches!(margin.right, Some(StyleLength::Auto));
-        margin_padding(margin)?;
+        style.margin = margin_padding(margin)?;
     }
     if let Some(font) = slots.font {
         style.font = Some(tree.resolve(font).to_string());
@@ -1518,18 +1797,53 @@ fn line_height_of(line_height: StyleNumber) -> Result<LineHeight, GraphemeUiErro
     }
 }
 
-fn margin_padding(margin: StyleMargin) -> Result<(), GraphemeUiError> {
-    for (name, edge) in [
-        ("top", margin.top),
-        ("right", margin.right),
-        ("bottom", margin.bottom),
-        ("left", margin.left),
-    ] {
-        if let Some(StyleLength::Px(number)) = edge {
-            let _ = length_of(name, number)?;
+fn fluid_margin_edges(
+    margin: &grapheme_runtime::eval_tree::FluidMargin,
+) -> Result<Option<EdgesVal>, GraphemeUiError> {
+    let mut any = false;
+    let mut resolve_edge = |edge: Option<&FluidMarginEdge>| -> Result<LengthVal, GraphemeUiError> {
+        match edge {
+            Some(FluidMarginEdge::Length(fluid)) => {
+                any = true;
+                LengthVal::from_fluid(fluid)
+            }
+            Some(FluidMarginEdge::Auto) | None => Ok(LengthVal::Fixed(0.0)),
         }
-    }
-    Ok(())
+    };
+    let top = resolve_edge(margin.top.as_ref())?;
+    let right = resolve_edge(margin.right.as_ref())?;
+    let bottom = resolve_edge(margin.bottom.as_ref())?;
+    let left = resolve_edge(margin.left.as_ref())?;
+    Ok(any.then_some(EdgesVal {
+        top,
+        right,
+        bottom,
+        left,
+    }))
+}
+
+fn margin_padding(margin: StyleMargin) -> Result<Option<EdgesVal>, GraphemeUiError> {
+    let mut any = false;
+    let mut resolve_edge =
+        |name: &str, edge: Option<StyleLength>| -> Result<LengthVal, GraphemeUiError> {
+            match edge {
+                Some(StyleLength::Px(number)) => {
+                    any = true;
+                    Ok(LengthVal::Fixed(length_of(name, number)?))
+                }
+                Some(StyleLength::Auto) | None => Ok(LengthVal::Fixed(0.0)),
+            }
+        };
+    let top = resolve_edge("top", margin.top)?;
+    let right = resolve_edge("right", margin.right)?;
+    let bottom = resolve_edge("bottom", margin.bottom)?;
+    let left = resolve_edge("left", margin.left)?;
+    Ok(any.then_some(EdgesVal {
+        top,
+        right,
+        bottom,
+        left,
+    }))
 }
 
 fn paint_of(
