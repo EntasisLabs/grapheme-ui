@@ -792,3 +792,55 @@ fn link_hover_without_base_colors_clears_on_pointer_leave() {
     })
     .unwrap();
 }
+
+#[test]
+fn stateful_link_updates_typography_across_breakpoints() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        font: "IBM Plex Sans"
+                        hover { fill: "#172a1f" }
+                        below(500) {
+                            font: "IBM Plex Mono"
+                            letter_spacing: 0.1
+                        }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui =
+        Harness::mount_in(program, Some("App"), rndr_core::Viewport::new(800.0, 600.0)).unwrap();
+    ui.settle().unwrap();
+
+    let read_style = |ui: &mut Harness| {
+        ui.with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            world.get::<rndr_core::TextStyle>(e).cloned().unwrap()
+        })
+        .unwrap()
+    };
+
+    let wide = read_style(&mut ui);
+    assert_eq!(wide.family, "IBM Plex Sans");
+
+    ui.with_surface(|_, world| {
+        world.insert_resource(rndr_core::Viewport::new(400.0, 600.0));
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let narrow = read_style(&mut ui);
+    assert_eq!(narrow.family, "IBM Plex Mono");
+    assert!(narrow.letter_spacing > 0.0, "{narrow:?}");
+}

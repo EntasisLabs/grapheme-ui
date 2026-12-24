@@ -1351,9 +1351,11 @@ fn apply_breakpoints(world: &mut World) {
                     &resolved,
                     &style.0,
                 );
+            } else {
+                apply_paint(world, entity, &resolved);
             }
             world.insert(entity, button);
-            if world.has::<LinkUnderline>(entity) {
+            if button.face == entity || world.has::<LinkUnderline>(entity) {
                 crate::content::refresh_link_ink(world, entity);
             }
         } else {
