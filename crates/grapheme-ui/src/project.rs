@@ -471,10 +471,7 @@ fn apply_style(
         return Ok(());
     }
     if kind == "Link" {
-        style::sync_box(world, entity, &authored);
-        style::sync_paint(world, entity, &authored);
-        style::sync_text(world, entity, &authored);
-        crate::content::refresh_link_ink(world, entity);
+        style::sync_link(world, entity, &authored);
         return Ok(());
     }
     if matches!(

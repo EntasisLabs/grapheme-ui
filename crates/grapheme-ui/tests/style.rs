@@ -442,3 +442,187 @@ fn integer_line_height_uses_resolved_fluid_font_size() {
         vw_int.line_height
     );
 }
+
+#[test]
+fn non_auto_margins_apply_to_unfilled_elements() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                spaced: Text(content: "Spaced") {
+                    style { margin: { top: 18, bottom: 6 } }
+                }
+                filled: Column {
+                    style { fill: "#112233", padding: 8, margin: { top: 20 } }
+                    Text(content: "Inside")
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let spaced = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/spaced"))
+            .expect("spaced")
+            .entity;
+        let pad = world
+            .get::<rndr_core::Padding>(spaced)
+            .copied()
+            .expect("margin padding");
+        assert!((pad.top - 18.0).abs() < 0.01, "{pad:?}");
+        assert!((pad.bottom - 6.0).abs() < 0.01, "{pad:?}");
+
+        let filled = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/filled"))
+            .expect("filled")
+            .entity;
+        let layout = world.get::<rndr_core::Layout>(filled).copied().unwrap();
+        assert!(
+            (layout.padding - 8.0).abs() < 0.01,
+            "filled box keeps authored padding only: {layout:?}"
+        );
+    })
+    .unwrap();
+}
+
+#[test]
+fn authored_button_chrome_overrides_default_face_padding_border_radius_and_font() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Inc on S { apply { n: $n + 1 } }
+        view V on S {
+            Column {
+                btn: Button(label: "run") {
+                    on click: Inc
+                    style {
+                        padding: 0
+                        radius: 2
+                        border: { width: 0, color: "#000000" }
+                        fill: "#1e1d1a"
+                        color: "#ece8df"
+                        font: "IBM Plex Mono"
+                        transform: uppercase
+                    }
+                }
+            }
+        }
+        glyph App on S { expose Inc V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let root = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/btn"))
+            .expect("btn")
+            .entity;
+        let mut stack = vec![root];
+        let mut label = None;
+        while let Some(cur) = stack.pop() {
+            if world.get::<rndr_core::Label>(cur).is_some() {
+                label = Some(cur);
+                break;
+            }
+            stack.extend(rndr_core::children_of(world, cur));
+        }
+        let label = label.expect("button label");
+        let face = world
+            .get::<rndr_core::Parent>(label)
+            .expect("button face")
+            .entity;
+
+        let face_layout = world.get::<rndr_core::Layout>(face).copied().unwrap();
+        assert!((face_layout.padding - 0.0).abs() < 0.01, "{face_layout:?}");
+        assert!(
+            !world.has::<rndr_core::Border>(face),
+            "zero-width border strips default face border"
+        );
+        assert_eq!(world.get::<rndr_core::Radius>(face).map(|r| r.0), Some(2.0));
+
+        let ts = world.get::<rndr_core::TextStyle>(label).cloned().unwrap();
+        assert_eq!(ts.family, "IBM Plex Mono");
+        let lbl = world.get::<rndr_core::Label>(label).unwrap();
+        assert_eq!(lbl.text, "RUN");
+    })
+    .unwrap();
+}
+
+#[test]
+fn link_hover_updates_fill_and_span_ink() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        decoration: none
+                        fill: "#1f3528"
+                        color: "#f5f2ea"
+                        hover { fill: "#172a1f", color: "#a8d5b3" }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    let (rect, before_fill, before_span_color) = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            (
+                world.get::<rndr_core::Rect>(e).copied().expect("cta rect"),
+                world.get::<rndr_core::Color>(e).copied().unwrap(),
+                world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            )
+        })
+        .unwrap();
+
+    ui.with_surface(|_, world| {
+        world
+            .resource_mut::<rndr_core::Input>()
+            .unwrap()
+            .pointer
+            .position = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    let (after_fill, after_span_color) = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            (
+                world.get::<rndr_core::Color>(e).copied().unwrap(),
+                world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            )
+        })
+        .unwrap();
+
+    assert_ne!(
+        before_span_color, after_span_color,
+        "hover updated Link span ink"
+    );
+    assert_ne!(before_fill, after_fill, "hover updated Link fill");
+}
