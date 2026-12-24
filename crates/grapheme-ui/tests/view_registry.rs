@@ -263,3 +263,26 @@ fn serve_catalog_matches_standard_merged_catalog() {
         "capabilities/serve/catalog/v2.json drifted from grapheme_ui::standard_catalog_json() (rerun with UPDATE_CATALOG=1)"
     );
 }
+
+#[test]
+fn desktop_catalog_matches_standard_merged_catalog() {
+    let expected: serde_json::Value =
+        serde_json::from_str(&grapheme_ui::standard_catalog_json()).expect("parse standard");
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../capabilities/desktop/catalog/v2.json");
+    if std::env::var("UPDATE_CATALOG").as_deref() == Ok("1") {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).expect("create capabilities/desktop/catalog");
+        }
+        let pretty = serde_json::to_string_pretty(&expected).expect("format") + "\n";
+        std::fs::write(&path, pretty).expect("write catalog");
+    }
+    let bundled: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).expect("read capabilities/desktop/catalog/v2.json"),
+    )
+    .expect("parse bundled");
+    assert_eq!(
+        bundled, expected,
+        "capabilities/desktop/catalog/v2.json drifted from grapheme_ui::standard_catalog_json() (rerun with UPDATE_CATALOG=1)"
+    );
+}

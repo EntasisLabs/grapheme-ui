@@ -7,10 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Depends on grapheme 0.15.0 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io.
+
 ### Added
 
 - **Mounted `desktop` external capability (`capabilities/desktop`).** `grapheme desktop [dir]` opens a Grapheme UI app in a native rndr window from a stock `grapheme` CLI (>=0.14.0), with `--dev` live reload, `--check` for a mount without a display, `app` and `panel` templates, and window title and size from `[capabilities.desktop.config]`. The runtime kind is `native`, so a project must grant `exec.native`. `.github/workflows/release-desktop.yml` packs one archive per platform on `desktop-v*` tags.
 - **`Shell::title` and `Shell::window_size`.** Set the title bar and initial size `desktop::run_file_with`, `run_program_with` and `dev_file_with` open.
+
+### Changed
+
+- **grapheme 0.15.0 from crates.io.** Was 0.13.1. Desktop apps compile with the same language release as the current CLI.
+
+### Fixed
+
+- **Desktop window theme.** The standalone window pins the dark `UiTheme` that matches rndr's dark clear colour, so `rndr_view` labels such as the `Slider` caption stay readable.
+- **Desktop packaging.** The capability ships `catalog/v2.json`, `build.sh --pack` checks that the Linux binary contains the Wayland and X11 backends, a missing `libxkbcommon-x11` is an error message, and CI installs a packed archive with a stock CLI, scaffolds both templates, and opens a window under Xvfb.
 
 ## [0.6.0] - 2026-12-20
 

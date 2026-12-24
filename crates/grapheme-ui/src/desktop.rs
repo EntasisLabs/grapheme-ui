@@ -12,9 +12,11 @@ use std::path::Path;
 use rndr_core::{
     App, Color, Entity, Layout, LogicalSize, Padding, Parent, Scroll, Size, WindowConfig, World,
 };
+use rndr_ui::{Appearance, Token, UiTheme};
 
 use crate::guest::GuestError;
 use crate::shell::{Shell, install_dev_reload};
+use crate::style::ForcedAppearance;
 use crate::{Diagnostic, GraphemeUiError, LoadError, LoadedProgram, install};
 
 /// Extra window, for a host that outgrows the single [`run`] loop.
@@ -160,13 +162,26 @@ fn open(
     let (width, height) = window_size.unwrap_or((1200.0, 820.0));
     let mut app = App::new();
     install(&mut app);
-    let parent = app.world_mut().spawn((Layout {
-        padding: 16.0,
-        gap: 8.0,
-        width: Size::Fill,
-        height: Size::Fill,
-        ..Layout::column()
-    },));
+    // rndr_render clears the swapchain to a dark colour (`tokens::CLEAR`)
+    // regardless of OS appearance. `UiPlugin` inserts the light `UiTheme`,
+    // so `rndr_view` labels (Slider, Card text) paint dark ink on that
+    // canvas. Pin the dark palette before mount so those widgets match.
+    pin_window_theme(app.world_mut());
+    let canvas = app
+        .world()
+        .resource::<UiTheme>()
+        .map(|theme| theme.color(Token::Canvas))
+        .unwrap_or(Color::rgb(0.06, 0.07, 0.09));
+    let parent = app.world_mut().spawn((
+        Layout {
+            padding: 16.0,
+            gap: 8.0,
+            width: Size::Fill,
+            height: Size::Fill,
+            ..Layout::column()
+        },
+        canvas,
+    ));
     let guest = shell.mount(app.world_mut(), parent, source, file, glyph)?;
     let root = guest.root();
     if is_full_bleed_root(app.world(), root)
@@ -187,6 +202,18 @@ fn open(
     });
     guest.drive(&mut app)?;
     Ok((app, root))
+}
+
+/// Dark `UiTheme` matching the window clear colour, held across layout so
+/// `follow_appearance` cannot switch back to the light palette.
+fn pin_window_theme(world: &mut World) {
+    let mut theme = world
+        .resource::<UiTheme>()
+        .cloned()
+        .unwrap_or_else(UiTheme::default);
+    theme.appearance = Appearance::Dark;
+    rndr_ui::apply_theme_bridge(world, theme);
+    world.insert_resource(ForcedAppearance(Appearance::Dark));
 }
 
 fn is_full_bleed_root(world: &World, guest_root: Entity) -> bool {
@@ -242,5 +269,17 @@ glyph Sample on S { expose Bump V }
         assert_eq!(title, "Notes");
         assert_eq!(size, LogicalSize::new(400.0, 900.0));
         assert_eq!(min, Some(LogicalSize::new(400.0, 480.0)));
+    }
+
+    #[test]
+    fn window_pins_the_dark_theme_that_matches_the_canvas() {
+        let (app, _) = open(Shell::new(), "", SOURCE, None, None).expect("mounts");
+        let theme = app.world().resource::<UiTheme>().expect("theme");
+        assert_eq!(theme.appearance, Appearance::Dark);
+        assert!(
+            app.world()
+                .resource::<ForcedAppearance>()
+                .is_some_and(|forced| forced.0 == Appearance::Dark)
+        );
     }
 }

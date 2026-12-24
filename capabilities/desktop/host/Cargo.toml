@@ -9,7 +9,7 @@ description = "Native rndr window host for the Grapheme `desktop` external capab
 [features]
 # Winit/wgpu window. `build.sh` enables it. Default workspace builds stay
 # headless, where only `--check` and `--help` work.
-desktop = ["grapheme-ui/desktop"]
+desktop = ["grapheme-ui/desktop", "dep:libloading"]
 
 [[bin]]
 name = "grapheme-desktop"
@@ -20,3 +20,8 @@ grapheme-ui = { workspace = true }
 rndr_core = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+# Probe the X11/Wayland libraries winit dlopens, so a missing runtime
+# package is a message instead of a panic inside the window loop.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libloading = { version = "0.8", optional = true }

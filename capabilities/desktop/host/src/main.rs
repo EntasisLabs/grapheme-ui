@@ -216,21 +216,52 @@ fn open(plan: Plan) -> Result<(), String> {
 
 /// rndr panics when it cannot create an event loop. On Linux and the BSDs the
 /// usual cause is a session with no display server, so say that instead.
+/// winit also panics when a backend library it dlopens is missing.
 #[cfg(feature = "desktop")]
 fn require_display() -> Result<(), String> {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-        if !["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
-            .into_iter()
-            .any(set)
-        {
+        let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"].into_iter().any(set);
+        let x11 = set("DISPLAY");
+        if !wayland && !x11 {
             return Err("no display: neither WAYLAND_DISPLAY nor DISPLAY is set. \
                  `grapheme desktop --check` works without one"
                 .to_string());
         }
+        if x11 {
+            require_linux_lib(
+                &["libxkbcommon-x11.so.0", "libxkbcommon-x11.so"],
+                "libxkbcommon-x11",
+                "On Debian/Ubuntu: sudo apt-get install libxkbcommon-x11-0",
+            )?;
+            require_linux_lib(
+                &["libxcb.so.1", "libxcb.so"],
+                "libxcb",
+                "On Debian/Ubuntu: sudo apt-get install libxcb1",
+            )?;
+        }
+        if wayland {
+            require_linux_lib(
+                &["libwayland-client.so.0", "libwayland-client.so"],
+                "libwayland-client",
+                "On Debian/Ubuntu: sudo apt-get install libwayland-client0",
+            )?;
+        }
     }
     Ok(())
+}
+
+#[cfg(all(feature = "desktop", unix, not(target_os = "macos")))]
+fn require_linux_lib(sonames: &[&str], label: &str, hint: &str) -> Result<(), String> {
+    for name in sonames {
+        if unsafe { libloading::Library::new(*name) }.is_ok() {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "this Linux desktop build needs {label} to open a window. {hint}"
+    ))
 }
 
 #[cfg(test)]

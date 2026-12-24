@@ -10,6 +10,5 @@ capabilities/serve/serve_ssr.wasm
 capabilities/serve/assets/
 capabilities/serve/dist/
 capabilities/desktop/bin/
-capabilities/desktop/catalog/
 capabilities/desktop/dist/
 examples/serve-demo/public/pkg/
