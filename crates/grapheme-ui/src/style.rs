@@ -935,6 +935,21 @@ fn apply_button_chrome(
             world.remove::<Padding>(face);
         }
     }
+    if matches!(style.width, Some(Size::Fill)) {
+        let mut cursor = face;
+        loop {
+            if let Some(layout) = world.get_mut::<Layout>(cursor) {
+                layout.width = Size::Fill;
+            }
+            if cursor == root {
+                break;
+            }
+            match world.get::<Parent>(cursor).map(|p| p.entity) {
+                Some(parent) => cursor = parent,
+                None => break,
+            }
+        }
+    }
     if let Some(radius) = style.radius {
         if world.has::<Radius>(root) {
             world.remove::<Radius>(root);

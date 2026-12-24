@@ -418,8 +418,9 @@ impl Harness {
     /// Focus `key_suffix` without moving the pointer, then paint one frame.
     pub fn focus_node(&mut self, key_suffix: &str) -> Result<(), GraphemeUiError> {
         let entity = self.entity(key_suffix)?;
+        let target = crate::code_editor::focus_target(self.app.world(), entity);
         self.app.world_mut().insert_resource(Focus {
-            entity: Some(entity),
+            entity: Some(target),
         });
         self.app.update();
         Ok(())
@@ -531,8 +532,20 @@ impl Harness {
                 "type_text needs a focused text field; click it first".into(),
             ));
         }
+        let is_editor = self
+            .app
+            .world()
+            .resource::<Focus>()
+            .and_then(|focus| focus.entity)
+            .is_some_and(|entity| self.app.world().has::<rndr_core::Editor>(entity));
         for ch in text.chars() {
-            self.insert_chars(&ch.to_string())?;
+            if ch == '\n' && is_editor {
+                self.queue_named(NamedKey::Enter)?;
+                self.app.update();
+                self.clear_input();
+            } else {
+                self.insert_chars(&ch.to_string())?;
+            }
         }
         self.settle()
     }
@@ -540,9 +553,10 @@ impl Harness {
     /// Click the node matching `key_suffix`, then type `text` into it.
     pub fn type_into(&mut self, key_suffix: &str, text: &str) -> Result<(), GraphemeUiError> {
         let entity = self.entity(key_suffix)?;
-        self.click_entity(entity)?;
+        let target = crate::code_editor::focus_target(self.app.world(), entity);
+        self.click_entity(target)?;
         self.app.world_mut().insert_resource(Focus {
-            entity: Some(entity),
+            entity: Some(target),
         });
         self.type_text(text)
     }
@@ -957,7 +971,10 @@ impl Harness {
             .world()
             .resource::<Focus>()
             .and_then(|focus| focus.entity)
-            .is_some_and(|entity| self.app.world().has::<TextField>(entity))
+            .is_some_and(|entity| {
+                self.app.world().has::<TextField>(entity)
+                    || self.app.world().has::<rndr_core::Editor>(entity)
+            })
     }
 
     fn input_mut(&mut self) -> Result<&mut Input, GraphemeUiError> {

@@ -1,0 +1,267 @@
+// Small multi-file code editor built with Grapheme and grapheme-ui.
+// Run natively with: cargo run -p grapheme-ui-cli --features desktop -- run examples/code-editor.gr
+
+theme EditorTheme {
+  bg: "#f5f2ea"
+  panel: "#ebe6da"
+  surface: "#fbf9f4"
+  ink: "#1c2420"
+  muted: "#5b6660"
+  rule: "#d4cec0"
+  accent: "#1f5f4a"
+  accent_hover: "#174b3a"
+  accent_ink: "#f8f6f0"
+  dark {
+    bg: "#121614"
+    panel: "#191f1c"
+    surface: "#1f2723"
+    ink: "#e7e4dc"
+    muted: "#95a19a"
+    rule: "#2d3732"
+    accent: "#3d9978"
+    accent_hover: "#4db08c"
+    accent_ink: "#0f1512"
+  }
+}
+
+style FileBtn {
+  width: fill
+  padding: { x: 10, y: 7 }
+  radius: 6
+  fill: EditorTheme.panel
+  color: EditorTheme.ink
+  size: 13
+  hover { fill: EditorTheme.surface }
+}
+
+style ActiveFileBtn {
+  width: fill
+  padding: { x: 10, y: 7 }
+  radius: 6
+  fill: EditorTheme.surface
+  color: EditorTheme.accent
+  border: { width: 1, color: EditorTheme.rule }
+  size: 13, weight: 600
+}
+
+style PrimaryBtn {
+  padding: { x: 12, y: 6 }
+  radius: 6
+  fill: EditorTheme.accent
+  color: EditorTheme.accent_ink
+  size: 13, weight: 600
+  hover { fill: EditorTheme.accent_hover }
+}
+
+style GhostBtn {
+  padding: { x: 10, y: 6 }
+  radius: 6
+  fill: EditorTheme.surface
+  color: EditorTheme.ink
+  border: { width: 1, color: EditorTheme.rule }
+  size: 13
+  hover { fill: EditorTheme.panel }
+}
+
+state Workspace {
+  active_file: String = "main.gr"
+  main_src: String = "state Counter {\n  count: Int = 0\n}\n\nmutation Inc on Counter {\n  apply { count: $count + 1 }\n}\n\nview Main on Counter {\n  Column(gap: 8) {\n    Text(\"Hello Grapheme\")\n    Button(label: \"+1\") { on click: Inc }\n  }\n}"
+  theme_src: String = "{\n  \"name\": \"atelier\",\n  \"font\": \"monospace\",\n  \"size\": 13,\n  \"tabSize\": 2\n}"
+  readme_src: String = "# Grapheme Editor\n\n- Switch files in the **Explorer** sidebar.\n- Press `Ctrl+Enter` or `Cmd+Enter` to run the active buffer.\n- Edits persist across file tabs."
+  dirty_main: Bool = false
+  dirty_theme: Bool = false
+  dirty_readme: Bool = false
+  runs: Int = 0
+  last_output: String = "Ready — press Ctrl+Enter / Cmd+Enter or click Run."
+
+  derive active_source: String = if $active_file == "main.gr" then $main_src else if $active_file == "theme.json" then $theme_src else $readme_src
+
+  derive active_language: String = if $active_file == "main.gr" then "grapheme" else if $active_file == "theme.json" then "json" else "markdown"
+
+  derive active_dirty: Bool = if $active_file == "main.gr" then $dirty_main else if $active_file == "theme.json" then $dirty_theme else $dirty_readme
+}
+
+mutation OpenFile($name: String) on Workspace {
+  apply { active_file: $name }
+}
+
+mutation UpdateSource($value: String) on Workspace {
+  apply {
+    main_src: if $active_file == "main.gr" then $value else $main_src,
+    theme_src: if $active_file == "theme.json" then $value else $theme_src,
+    readme_src: if $active_file == "README.md" then $value else $readme_src,
+    dirty_main: if $active_file == "main.gr" then true else $dirty_main,
+    dirty_theme: if $active_file == "theme.json" then true else $dirty_theme,
+    dirty_readme: if $active_file == "README.md" then true else $dirty_readme
+  }
+}
+
+mutation RunBuffer on Workspace {
+  apply {
+    runs: $runs + 1,
+    last_output: "Checked {$active_file} — run #{$runs + 1}"
+  }
+}
+
+mutation ResetActive on Workspace {
+  apply {
+    main_src: if $active_file == "main.gr" then "state Counter {\n  count: Int = 0\n}\n\nmutation Inc on Counter {\n  apply { count: $count + 1 }\n}\n\nview Main on Counter {\n  Column(gap: 8) {\n    Text(\"Hello Grapheme\")\n    Button(label: \"+1\") { on click: Inc }\n  }\n}" else $main_src,
+    theme_src: if $active_file == "theme.json" then "{\n  \"name\": \"atelier\",\n  \"font\": \"monospace\",\n  \"size\": 13,\n  \"tabSize\": 2\n}" else $theme_src,
+    readme_src: if $active_file == "README.md" then "# Grapheme Editor\n\n- Switch files in the **Explorer** sidebar.\n- Press `Ctrl+Enter` or `Cmd+Enter` to run the active buffer.\n- Edits persist across file tabs." else $readme_src,
+    dirty_main: if $active_file == "main.gr" then false else $dirty_main,
+    dirty_theme: if $active_file == "theme.json" then false else $dirty_theme,
+    dirty_readme: if $active_file == "README.md" then false else $dirty_readme,
+    last_output: "Reset {$active_file} to starter buffer."
+  }
+}
+
+view EditorView on Workspace {
+  Column(gap: 0) {
+    style { width: fill, height: fill, fill: EditorTheme.bg }
+
+    toolbar: Row(gap: 10) {
+      style {
+        width: fill
+        padding: { x: 16, y: 10 }
+        fill: EditorTheme.panel
+        border: { width: 1, color: EditorTheme.rule }
+      }
+      brand: Text("Grapheme Studio") {
+        style { color: EditorTheme.ink, size: 14, weight: 700 }
+      }
+      active_badge: Text(if $active_dirty then "{$active_file} *" else $active_file) {
+        style { color: EditorTheme.muted, size: 13 }
+      }
+      Spacer {}
+      reset_btn: Button(label: "Reset") {
+        on click: ResetActive
+        style GhostBtn
+      }
+      run_btn: Button(label: "Run") {
+        on click: RunBuffer
+        style PrimaryBtn
+      }
+    }
+
+    body: Grid(columns: [1, 3.5]) {
+      style { width: fill, align: start }
+
+      sidebar: Column(gap: 6) {
+        style {
+          width: fill
+          padding: 12
+          fill: EditorTheme.panel
+          border: { width: 1, color: EditorTheme.rule }
+        }
+        explorer_heading: Text("EXPLORER") {
+          style { color: EditorTheme.muted, size: 11, weight: 700 }
+        }
+        if $active_file == "main.gr" {
+          file_main: Button(label: if $dirty_main then "main.gr *" else "main.gr") {
+            on click: OpenFile(name: "main.gr")
+            style ActiveFileBtn
+          }
+        } else {
+          file_main: Button(label: if $dirty_main then "main.gr *" else "main.gr") {
+            on click: OpenFile(name: "main.gr")
+            style FileBtn
+          }
+        }
+        if $active_file == "theme.json" {
+          file_theme: Button(label: if $dirty_theme then "theme.json *" else "theme.json") {
+            on click: OpenFile(name: "theme.json")
+            style ActiveFileBtn
+          }
+        } else {
+          file_theme: Button(label: if $dirty_theme then "theme.json *" else "theme.json") {
+            on click: OpenFile(name: "theme.json")
+            style FileBtn
+          }
+        }
+        if $active_file == "README.md" {
+          file_readme: Button(label: if $dirty_readme then "README.md *" else "README.md") {
+            on click: OpenFile(name: "README.md")
+            style ActiveFileBtn
+          }
+        } else {
+          file_readme: Button(label: if $dirty_readme then "README.md *" else "README.md") {
+            on click: OpenFile(name: "README.md")
+            style FileBtn
+          }
+        }
+      }
+
+      pane: Column(gap: 10) {
+        style { width: fill, padding: 14, fill: EditorTheme.bg }
+
+        tab_bar: Row(gap: 8) {
+          style { width: fill }
+          tab_title: Text($active_file) {
+            style { color: EditorTheme.ink, size: 13, weight: 600 }
+          }
+          lang_badge: Text("[{$active_language}]") {
+            style { color: EditorTheme.muted, size: 12 }
+          }
+        }
+
+        editor: CodeEditor(
+          value: $active_source,
+          language: $active_language,
+          placeholder: "Write code...",
+          label: "Active file editor"
+        ) {
+          on change: UpdateSource
+          on submit: RunBuffer
+          style {
+            width: fill
+            min: { height: 22rem }
+            fill: EditorTheme.surface
+            color: EditorTheme.ink
+            border: { width: 1, color: EditorTheme.rule }
+            radius: 6
+          }
+        }
+
+        output_panel: Column(gap: 6) {
+          style {
+            width: fill
+            padding: 12
+            fill: EditorTheme.panel
+            border: { width: 1, color: EditorTheme.rule }
+            radius: 6
+          }
+          output_heading: Text("OUTPUT") {
+            style { color: EditorTheme.muted, size: 11, weight: 700 }
+          }
+          output_text: Text($last_output) {
+            style { color: EditorTheme.ink, size: 13 }
+          }
+          if $active_language == "markdown" {
+            preview: Markdown(content: $active_source)
+          }
+        }
+      }
+    }
+
+    status_bar: Row(gap: 12) {
+      style {
+        width: fill
+        padding: { x: 16, y: 6 }
+        fill: EditorTheme.panel
+        border: { width: 1, color: EditorTheme.rule }
+      }
+      status_file: Text("{$active_file} ({$active_language})") {
+        style { color: EditorTheme.muted, size: 12 }
+      }
+      Spacer {}
+      status_hint: Text("Ctrl+Enter / Cmd+Enter to run") {
+        style { color: EditorTheme.muted, size: 12 }
+      }
+    }
+  }
+}
+
+glyph CodeEditorApp on Workspace theme EditorTheme {
+  expose OpenFile, UpdateSource, RunBuffer, ResetActive
+  EditorView
+}
