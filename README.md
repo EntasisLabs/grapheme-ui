@@ -2,7 +2,7 @@
 
 **The web and native UI runtime for [Grapheme](https://github.com/EntasisLabs/grapheme).**
 
-[Website & Playground](https://grapheme-lang.org) · [`serve` Capability](capabilities/serve/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/EntasisLabs/grapheme-ui/releases)
+[Website & Playground](https://grapheme-lang.org) · [`serve` Capability](capabilities/serve/README.md) · [`desktop` Capability](capabilities/desktop/README.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/EntasisLabs/grapheme-ui/releases)
 
 ---
 
@@ -19,6 +19,7 @@ grapheme (core)   ────────────────────�
      ▲
 grapheme-ui       ──►  HTML + Wasm hydrator  (default `html` feature)
      │            ──►  serve capability      (capabilities/serve, `grapheme.capability/v1`)
+     │            ──►  desktop capability    (capabilities/desktop, native `rndr` window)
      │            ──►  rndr / rndr_render    (opt-in `desktop` / `web` / `capture` features)
      ▲
 host application / site
@@ -82,7 +83,15 @@ python3 -m http.server -d site-out 8000
 
 ### 3. Native desktop runner & headless Rust embedding
 
-Run a `.gr` app in a native `rndr` window (`--features desktop` requires a display):
+Open a project in a native window from the stock `grapheme` CLI with the [`desktop` capability](capabilities/desktop/README.md):
+
+```bash
+./capabilities/desktop/build.sh && grapheme install ./capabilities/desktop
+grapheme desktop init my-app
+grapheme desktop my-app --dev
+```
+
+Or run a single `.gr` file from this workspace (`--features desktop` requires a display):
 
 ```bash
 cargo run -p grapheme-ui-cli --features desktop -- run examples/glass-panel.gr
@@ -156,6 +165,7 @@ cargo test --manifest-path capabilities/serve/ssr/Cargo.toml
 | [`crates/grapheme-ui`](crates/grapheme-ui) | Core library: `GraphemeSurface`, `Shell`, `guest`, `browser`, `html` / `HtmlSession`, `testing::Harness`, `catalog/v2.json` |
 | [`crates/grapheme-ui-cli`](crates/grapheme-ui-cli) | `grapheme-ui` CLI (`html`, `run`, `dev`) |
 | [`capabilities/serve`](capabilities/serve) | Self-contained `serve` external capability (`capability.json`, `serve.gr`, `ssr/` WASI worker, bundled catalog, `starter` & `fullstack` templates, `build.sh --pack`) |
+| [`capabilities/desktop`](capabilities/desktop) | `desktop` external capability (`capability.json`, `host/` native window binary, `app` & `panel` templates, `build.sh --pack`) |
 | [`examples/hydrate`](examples/hydrate) | Browser Wasm hydrator (`hydrate-web` full & `hydrate_slim` MIR-only) |
 | [`examples/site`](examples/site) | Full `grapheme-lang.org` source (landing page, `/playground`, `/docs/*`, assets) |
 | [`examples/serve-demo`](examples/serve-demo) | Full-stack `grapheme serve` demo site (dynamic `[slug]`, server actions, refusals, SPA nav) |
@@ -165,6 +175,7 @@ cargo test --manifest-path capabilities/serve/ssr/Cargo.toml
 
 - **`v<version>`** (e.g. `v0.6.0`): `grapheme-ui` and `grapheme-ui-cli` crate releases on crates.io.
 - **`serve-v<version>`** (e.g. `serve-v0.6.0`): Triggers `.github/workflows/release-serve.yml` to build and attach the self-contained `grapheme-serve-<version>.tar.gz` bundle and `SHA256SUMS` to GitHub Releases for `grapheme install serve`.
+- **`desktop-v<version>`**: Triggers `.github/workflows/release-desktop.yml` to build one `grapheme-desktop-<version>-<target>.tar.gz` per platform and attach them with `SHA256SUMS`.
 
 ## License
 

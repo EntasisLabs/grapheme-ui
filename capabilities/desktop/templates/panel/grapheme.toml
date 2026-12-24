@@ -1,0 +1,11 @@
+[project]
+name = "{{project_name}}"
+
+[capabilities.desktop]
+allow = ["exec.native"]
+
+[capabilities.desktop.config]
+main = "app.gr"
+title = "{{project_name}}"
+width = 560
+height = 520

@@ -1,0 +1,35 @@
+{
+  "$schema": "grapheme.capability/v1",
+  "id": "desktop",
+  "version": "0.6.0",
+  "grapheme_version": ">=0.14.0",
+  "runtime": {
+    "kind": "native",
+    "native_bin": "bin/grapheme-desktop"
+  },
+  "cli": {
+    "command": "desktop",
+    "summary": "Open a Grapheme UI app in a native rndr window, with live reload in --dev"
+  },
+  "compiler": {
+    "element_catalog": "catalog/v2.json",
+    "modules": []
+  },
+  "grants": {
+    "requires": [
+      "exec.native"
+    ]
+  },
+  "templates": [
+    {
+      "id": "app",
+      "summary": "Minimal native window with a counter",
+      "dir": "templates/app"
+    },
+    {
+      "id": "panel",
+      "summary": "Native settings panel with a text field, switch and slider",
+      "dir": "templates/panel"
+    }
+  ]
+}

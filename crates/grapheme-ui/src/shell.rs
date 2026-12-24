@@ -43,6 +43,8 @@ pub const NETWORK_MODULES: &[&str] = &["http", "tcp", "smtp", "email", "sql", "s
 pub struct Shell {
     builder: SurfaceBuilder,
     manifest: GuestManifest,
+    title: Option<String>,
+    window_size: Option<(f32, f32)>,
 }
 
 impl Default for Shell {
@@ -56,6 +58,8 @@ impl std::fmt::Debug for Shell {
         f.debug_struct("Shell")
             .field("manifest", &self.manifest)
             .field("policy_guard", &self.builder.has_policy_guard())
+            .field("title", &self.title)
+            .field("window_size", &self.window_size)
             .finish_non_exhaustive()
     }
 }
@@ -72,13 +76,34 @@ impl Shell {
         Self {
             builder,
             manifest: GuestManifest::standalone(),
+            title: None,
+            window_size: None,
         }
+    }
+
+    /// Title-bar text for the `desktop` window loop. Defaults to the glyph name.
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Initial inner size, in logical points, for the `desktop` window loop.
+    /// Defaults to 1200 by 820.
+    pub fn window_size(mut self, width: f32, height: f32) -> Self {
+        self.window_size = Some((width, height));
+        self
     }
 
     /// Replace the manifest, for example to grant `http` or narrow the catalog.
     pub fn manifest(mut self, manifest: GuestManifest) -> Self {
         self.manifest = manifest;
         self
+    }
+
+    /// Title and size set with [`Shell::title`] and [`Shell::window_size`].
+    #[cfg(feature = "desktop")]
+    pub(crate) fn window(&self) -> (Option<String>, Option<(f32, f32)>) {
+        (self.title.clone(), self.window_size)
     }
 
     /// Manifest the program will be mounted under.

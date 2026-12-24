@@ -1,0 +1,37 @@
+// Native window opened by `grapheme desktop`. Try `grapheme desktop --dev`
+// and save this file: the count is kept while the view reloads.
+state Home {
+  clicks: Int = 0
+}
+
+mutation Increment on Home {
+  apply { clicks: $clicks + 1 }
+}
+
+mutation Reset on Home {
+  apply { clicks: 0 }
+}
+
+view HomeView on Home {
+  Column(gap: 16) {
+    style {
+      padding: 32
+    }
+    heading: Text("{{project_name}}") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    intro: Text("Built with Grapheme and drawn natively by rndr.")
+    actions: Row(gap: 12) {
+      increment: Button(label: "Count: {$clicks}") { on click: Increment }
+      reset: Button(label: "Reset") { on click: Reset }
+    }
+  }
+}
+
+glyph HomeApp on Home {
+  expose Increment, Reset
+  HomeView
+}

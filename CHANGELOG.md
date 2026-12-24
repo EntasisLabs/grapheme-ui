@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Mounted `desktop` external capability (`capabilities/desktop`).** `grapheme desktop [dir]` opens a Grapheme UI app in a native rndr window from a stock `grapheme` CLI (>=0.14.0), with `--dev` live reload, `--check` for a mount without a display, `app` and `panel` templates, and window title and size from `[capabilities.desktop.config]`. The runtime kind is `native`, so a project must grant `exec.native`. `.github/workflows/release-desktop.yml` packs one archive per platform on `desktop-v*` tags.
+- **`Shell::title` and `Shell::window_size`.** Set the title bar and initial size `desktop::run_file_with`, `run_program_with` and `dev_file_with` open.
+
 ## [0.6.0] - 2026-12-20
 
 Depends on grapheme 0.13.1 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io. The bundled `serve` external capability (`capabilities/serve`, tagged separately as `serve-v0.6.0`) targets Grapheme CLI **>=0.14.0**.
