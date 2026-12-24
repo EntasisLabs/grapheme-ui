@@ -1226,6 +1226,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "grapheme-desktop-host"
+version = "0.6.0"
+dependencies = [
+ "grapheme-ui",
+ "rndr_core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "grapheme-runtime"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

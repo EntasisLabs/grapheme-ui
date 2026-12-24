@@ -1,0 +1,48 @@
+// Settings panel. Each control shows a store field and asks for a change;
+// the next projection of the store is what moves the control.
+state Settings {
+  name: String = ""
+  alerts: Bool = true
+  volume: Float = 40.0
+}
+
+mutation SetName($value: String) on Settings {
+  apply { name: $value }
+}
+
+mutation SetAlerts($value: Bool) on Settings {
+  apply { alerts: $value }
+}
+
+mutation SetVolume($value: Float) on Settings {
+  apply { volume: $value }
+}
+
+view SettingsView on Settings {
+  Column(gap: 16) {
+    style {
+      padding: 32
+    }
+    heading: Text("{{project_name}}") {
+      style {
+        size: 28
+        weight: bold
+      }
+    }
+    name_label: Text("Name")
+    name: TextField(value: $name, placeholder: "Your name", label: "Name") { on change: SetName }
+    alerts: Row(gap: 12) {
+      alerts_switch: Switch(label: "Alerts", value: $alerts) { on change: SetAlerts }
+      alerts_label: Text("Alerts")
+    }
+    volume: Slider(label: "Volume", value: $volume, min: 0.0, max: 100.0) { on change: SetVolume }
+    if $name != "" {
+      greeting: Text("Hello, {$name}")
+    }
+  }
+}
+
+glyph SettingsApp on Settings {
+  expose SetName, SetAlerts, SetVolume
+  SettingsView
+}

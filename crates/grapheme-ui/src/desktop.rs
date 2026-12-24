@@ -145,10 +145,10 @@ pub fn dev_file_with(shell: Shell, path: &Path, glyph: Option<&str>) -> Result<(
     }
 }
 
-/// Window titled with the mounted glyph, a column filling it (full-bleed when
-/// the mounted root scrolls or paints its own surface, otherwise comfortably
-/// padded), and the program mounted and driven under that column. Returns the
-/// guest root.
+/// Window titled with [`Shell::title`] (the glyph name by default), a column
+/// filling it (full-bleed when the mounted root scrolls or paints its own
+/// surface, otherwise comfortably padded), and the program mounted and driven
+/// under that column. Returns the guest root.
 fn open(
     shell: Shell,
     title_suffix: &str,
@@ -156,6 +156,8 @@ fn open(
     file: Option<&Path>,
     glyph: Option<&str>,
 ) -> Result<(App, Entity), GuestError> {
+    let (title, window_size) = shell.window();
+    let (width, height) = window_size.unwrap_or((1200.0, 820.0));
     let mut app = App::new();
     install(&mut app);
     let parent = app.world_mut().spawn((Layout {
@@ -174,9 +176,13 @@ fn open(
         layout.gap = 0.0;
     }
     app.world_mut().insert_resource(WindowConfig {
-        title: format!("{}{title_suffix}", guest.glyph()),
-        size: LogicalSize::new(1200.0, 820.0),
-        min_size: Some(LogicalSize::new(640.0, 480.0)),
+        title: format!(
+            "{}{title_suffix}",
+            title.as_deref().unwrap_or(guest.glyph())
+        ),
+        size: LogicalSize::new(width, height),
+        // A window asked to open smaller than the usual floor keeps that size.
+        min_size: Some(LogicalSize::new(width.min(640.0), height.min(480.0))),
         ..WindowConfig::default()
     });
     guest.drive(&mut app)?;
@@ -203,4 +209,38 @@ fn read(path: &Path) -> Result<String, RunFileError> {
             }],
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCE: &str = "state S { n: Int = 0 }
+mutation Bump on S { apply { n: $n + 1 } }
+view V on S { Column { label: Text(\"n {$n}\") } }
+glyph Sample on S { expose Bump V }
+";
+
+    fn window(shell: Shell, suffix: &str) -> (String, LogicalSize, Option<LogicalSize>) {
+        let (app, _) = open(shell, suffix, SOURCE, None, None).expect("mounts");
+        let config = app.world().resource::<WindowConfig>().expect("window");
+        (config.title.clone(), config.size, config.min_size)
+    }
+
+    #[test]
+    fn window_defaults_to_the_glyph_name() {
+        let (title, size, min) = window(Shell::new(), " — dev");
+        assert_eq!(title, "Sample — dev");
+        assert_eq!(size, LogicalSize::new(1200.0, 820.0));
+        assert_eq!(min, Some(LogicalSize::new(640.0, 480.0)));
+    }
+
+    #[test]
+    fn shell_sets_title_and_a_size_below_the_default_minimum() {
+        let shell = Shell::new().title("Notes").window_size(400.0, 900.0);
+        let (title, size, min) = window(shell, "");
+        assert_eq!(title, "Notes");
+        assert_eq!(size, LogicalSize::new(400.0, 900.0));
+        assert_eq!(min, Some(LogicalSize::new(400.0, 480.0)));
+    }
 }

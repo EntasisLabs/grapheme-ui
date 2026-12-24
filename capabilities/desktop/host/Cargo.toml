@@ -1,0 +1,22 @@
+[package]
+name = "grapheme-desktop-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Native rndr window host for the Grapheme `desktop` external capability"
+
+[features]
+# Winit/wgpu window. `build.sh` enables it. Default workspace builds stay
+# headless, where only `--check` and `--help` work.
+desktop = ["grapheme-ui/desktop"]
+
+[[bin]]
+name = "grapheme-desktop"
+path = "src/main.rs"
+
+[dependencies]
+grapheme-ui = { workspace = true }
+rndr_core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
