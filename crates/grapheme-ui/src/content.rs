@@ -256,6 +256,15 @@ pub(crate) fn refresh_link_ink(world: &mut World, entity: Entity) {
     world.insert(entity, Spans { runs: vec![span] });
 }
 
+/// Restore a `Link` to its theme default ink and refresh its underline spans.
+pub(crate) fn reset_link_ink(world: &mut World, entity: Entity) {
+    let color = link_color(world);
+    if let Some(label) = world.get_mut::<Label>(entity) {
+        label.color = Some(color);
+    }
+    refresh_link_ink(world, entity);
+}
+
 fn paint_link(world: &mut World, entity: Entity) {
     let color = link_color(world);
     if let Some(label) = world.get_mut::<Label>(entity)

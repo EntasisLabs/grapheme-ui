@@ -1433,7 +1433,8 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
             let resolved = resolve_style(&authored.0, viewport);
             apply_button_chrome(world, root, style.face, style.label, &resolved, &authored.0);
         }
-        let is_pressed = if style.face == root && world.has::<LinkUnderline>(root) {
+        let is_link = style.face == root;
+        let is_pressed = if is_link {
             crate::content::pressed_link(world) == Some(root)
                 || (hovered == Some(root)
                     && world.resource::<Input>().is_some_and(|input| {
@@ -1457,6 +1458,8 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
         let paint = state.unwrap_or_default().over(style.rest);
         if let Some(fill) = paint.fill {
             world.insert(style.face, fill.resolve(theme));
+        } else if is_link && world.has::<Color>(style.face) {
+            world.remove::<Color>(style.face);
         }
         if let Some(ink) = paint.ink
             && let Some(label) = world.get_mut::<Label>(style.label)
@@ -1465,6 +1468,8 @@ fn apply_buttons(world: &mut World, theme: &UiTheme) {
             if world.has::<Spans>(style.label) {
                 crate::content::refresh_link_ink(world, style.label);
             }
+        } else if is_link {
+            crate::content::reset_link_ink(world, style.label);
         }
         if paint.font_size.is_some() || paint.weight.is_some() {
             let mut text = world

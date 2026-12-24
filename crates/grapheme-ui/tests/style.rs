@@ -702,3 +702,93 @@ fn link_pressed_state_activates_on_pointer_press() {
         "expected pressed fill #0e1a13, got {pressed_fill:?}"
     );
 }
+
+#[test]
+fn link_hover_without_base_colors_clears_on_pointer_leave() {
+    let program = r##"
+        state S { n: Int = 0 }
+        mutation Keep on S { apply { n: $n } }
+        view V on S {
+            Column {
+                cta: Link(label: "Docs", href: "https://grapheme-lang.org") {
+                    style {
+                        hover { fill: "#172a1f", color: "#a8d5b3" }
+                    }
+                }
+            }
+        }
+        glyph App on S { V }
+    "##;
+    let mut ui = Harness::mount(program, Some("App")).unwrap();
+    ui.settle().unwrap();
+
+    let (rect, initial_ink) = ui
+        .with_surface(|surface, world| {
+            let e = surface
+                .projected_nodes(world)
+                .into_iter()
+                .find(|node| node.key.ends_with("/cta"))
+                .expect("cta")
+                .entity;
+            assert!(!world.has::<rndr_core::Color>(e));
+            (
+                world.get::<rndr_core::Rect>(e).copied().expect("cta rect"),
+                world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            )
+        })
+        .unwrap();
+
+    ui.with_surface(|_, world| {
+        world
+            .resource_mut::<rndr_core::Input>()
+            .unwrap()
+            .pointer
+            .position = [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5];
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let e = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/cta"))
+            .expect("cta")
+            .entity;
+        assert!(world.has::<rndr_core::Color>(e), "hover inserted fill");
+        assert_ne!(
+            world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            initial_ink
+        );
+    })
+    .unwrap();
+
+    ui.with_surface(|_, world| {
+        world
+            .resource_mut::<rndr_core::Input>()
+            .unwrap()
+            .pointer
+            .position = [rect.x + rect.w + 50.0, rect.y + rect.h + 50.0];
+    })
+    .unwrap();
+    ui.settle().unwrap();
+
+    ui.with_surface(|surface, world| {
+        let e = surface
+            .projected_nodes(world)
+            .into_iter()
+            .find(|node| node.key.ends_with("/cta"))
+            .expect("cta")
+            .entity;
+        assert!(
+            !world.has::<rndr_core::Color>(e),
+            "hover fill cleared after pointer leaves"
+        );
+        assert_eq!(
+            world.get::<rndr_core::Spans>(e).unwrap().runs[0].color,
+            initial_ink,
+            "hover ink restored to default link color"
+        );
+    })
+    .unwrap();
+}
