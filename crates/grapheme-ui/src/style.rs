@@ -474,6 +474,17 @@ impl Style {
 pub(crate) struct ThemedFill(StyleColor);
 impl rndr_core::Component for ThemedFill {}
 
+pub(crate) fn has_authored_border(world: &World, entity: Entity) -> bool {
+    world.get::<AuthoredStyle>(entity).is_some_and(|authored| {
+        authored.0.border_color.is_some()
+            || authored
+                .0
+                .below
+                .iter()
+                .any(|item| item.style.border_color.is_some())
+    })
+}
+
 /// Label colour kept as a role so a theme change can recolor it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ThemedInk(StyleColor);
@@ -933,6 +944,21 @@ fn apply_button_chrome(
             );
         } else if world.has::<Padding>(face) {
             world.remove::<Padding>(face);
+        }
+    }
+    if matches!(style.width, Some(Size::Fill)) {
+        let mut cursor = face;
+        loop {
+            if let Some(layout) = world.get_mut::<Layout>(cursor) {
+                layout.width = Size::Fill;
+            }
+            if cursor == root {
+                break;
+            }
+            match world.get::<Parent>(cursor).map(|p| p.entity) {
+                Some(parent) => cursor = parent,
+                None => break,
+            }
         }
     }
     if let Some(radius) = style.radius {

@@ -46,6 +46,8 @@ pub mod browser;
 #[cfg(feature = "compiler")]
 mod catalog;
 #[cfg(feature = "compiler")]
+mod code_editor;
+#[cfg(feature = "compiler")]
 mod content;
 #[cfg(feature = "desktop")]
 pub mod desktop;
