@@ -1,0 +1,6 @@
+view BillingApp on Billing {
+  col: Column {
+    n: Text(content: "Paid: {paid}")
+    pay: Button(label: "Pay") { on click: PayClaim }
+  }
+}

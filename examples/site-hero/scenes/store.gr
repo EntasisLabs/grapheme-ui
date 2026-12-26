@@ -1,0 +1,11 @@
+state Billing {
+  paid: Int = 0
+}
+
+query GetClaim($id: String) on Billing -> String {
+  $id
+}
+
+mutation PayClaim on Billing {
+  apply { paid: $paid + 1 }
+}

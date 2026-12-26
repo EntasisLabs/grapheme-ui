@@ -1,0 +1,33 @@
+# Standalone on purpose: an empty [workspace] keeps the pinned rndr git
+# revision out of the main workspace, which takes rndr from crates.io.
+[workspace]
+
+[package]
+name = "site-hero"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Spike: a split-flap code board for the grapheme-lang.org hero, drawn by rndr"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+webgl = ["rndr_render/webgl"]
+
+[dependencies]
+rndr_core = { git = "https://github.com/EntasisLabs/rndr", rev = "283a7afdffef6b6bb2af18b2a84baed2a7e15da6" }
+rndr_paint = { git = "https://github.com/EntasisLabs/rndr", rev = "283a7afdffef6b6bb2af18b2a84baed2a7e15da6" }
+# No parley, svg or accesskit: the page rasterises its own code font.
+rndr_render = { git = "https://github.com/EntasisLabs/rndr", rev = "283a7afdffef6b6bb2af18b2a84baed2a7e15da6", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

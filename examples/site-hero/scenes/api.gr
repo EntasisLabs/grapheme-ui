@@ -1,0 +1,6 @@
+api BillingApi on Billing {
+  expose GetClaim as get "/claims/{id}" {
+    access public
+    bind id: path.id
+  }
+}

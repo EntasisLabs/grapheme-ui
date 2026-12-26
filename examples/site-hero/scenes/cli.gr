@@ -1,0 +1,6 @@
+cli BillingCli on Billing {
+  command GetClaim as "claims get <id>" {
+    bind id: arg.id
+    print table
+  }
+}
