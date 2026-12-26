@@ -27,7 +27,7 @@ host application / site
 
 - **Grapheme** never depends on `grapheme-ui` or `rndr`.
 - **rndr** never depends on `grapheme` or `grapheme-ui`.
-- **Crates.io dependencies:** `grapheme-ui 0.6.0` depends on `grapheme-{sdk,runtime,stdlib,artifact} 0.15.0` and `rndr* 0.9.1` from crates.io. The bundled `serve` capability (`serve-v0.6.0`) targets Grapheme CLI `>=0.14.0`.
+- **Crates.io dependencies:** `grapheme-ui 0.6.0` depends on `grapheme-{sdk,runtime,stdlib,artifact} 0.16.0` and `rndr* 0.9.1` from crates.io. The bundled `serve` capability (`serve-v0.6.0`) targets Grapheme CLI `>=0.14.0`.
 
 ## Quickstart
 

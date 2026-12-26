@@ -1288,9 +1288,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-artifact"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22b84bf4cdd94469ae9b814273cd377da86d9cc78ef9c152d2e35aaf03b5dce3"
+checksum = "01d83dd6c51bc9c89c9a4ddce5420529cedd2c4750c4c8b5e4b1ba3d2b3e6868"
 dependencies = [
  "hex",
  "serde",
@@ -1301,9 +1301,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-compiler"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92828d2e084768a4357909f25d39ec3169a4463a8c1c466abe9a96bef1cc9996"
+checksum = "db8ca7247b6e7676a5545c8fc2a423b48210cdf0e09ec07aec5bf7e48d2493d4"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1327,9 +1327,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-runtime"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b25f31a0c78270067f48cf940e9ee5488e1116138627ff755de9b89c75dad0a9"
+checksum = "37887a31199ec1c0808728b366d9e19d3e07804e694b2cccda9e25f3b2eb70ba"
 dependencies = [
  "grapheme-artifact",
  "grapheme-signatures",
@@ -1342,9 +1342,9 @@ dependencies = [
 
 [[package]]
 name = "grapheme-sdk"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fa9350ec9d01ec94438be1686891ce11f69903ab1455911d6cd4e7d86e4dbb0"
+checksum = "a74fd044fef3fb009ab93d6a2e7e34d2c6fb0ca423283cdb3f588cc8a739c5c5"
 dependencies = [
  "grapheme-artifact",
  "grapheme-compiler",
@@ -1370,15 +1370,15 @@ dependencies = [
 
 [[package]]
 name = "grapheme-signatures"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2399c997f0663de2c7518725ac137d6d9dd5aee0e0631cf2d85b9ad481559cb3"
+checksum = "92e175c00a124995d9d7fc34491b0e593d82235137701006e64446c278ebd48e"
 
 [[package]]
 name = "grapheme-stdlib"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e433140094105df0230f2091bd4329f57d584b7100617e2f0bad4dd29e3ad438"
+checksum = "8cb31aa5163e0495edae59d0c835330ea44c23960ceed4308e01c519558ada45"
 dependencies = [
  "csv",
  "html-to-markdown-rs",
