@@ -7,21 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Depends on grapheme 0.16.0 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io.
+## [0.7.0] - 2026-12-26
+
+Depends on grapheme 0.16.0 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io. The bundled `serve` external capability (`capabilities/serve`, tagged separately as `serve-v0.6.0`) targets Grapheme CLI **>=0.14.0**. The mounted `desktop` capability (`capabilities/desktop`) is tagged separately as `desktop-v*`.
 
 ### Added
 
-- **Mounted `desktop` external capability (`capabilities/desktop`).** `grapheme desktop [dir]` opens a Grapheme UI app in a native rndr window from a stock `grapheme` CLI (>=0.14.0), with `--dev` live reload, `--check` for a mount without a display, `app` and `panel` templates, and window title and size from `[capabilities.desktop.config]`. The runtime kind is `native`, so a project must grant `exec.native`. `.github/workflows/release-desktop.yml` packs one archive per platform on `desktop-v*` tags.
-- **`Shell::title` and `Shell::window_size`.** Set the title bar and initial size `desktop::run_file_with`, `run_program_with` and `dev_file_with` open.
+- **Mounted `desktop` external capability (`capabilities/desktop`, #64, #65).** `grapheme desktop [dir]` opens a Grapheme UI app in a native rndr window from a stock `grapheme` CLI (>=0.14.0), with `--dev` live reload, `--check` for a mount without a display, `app` and `panel` templates, and window title and size from `[capabilities.desktop.config]`. The runtime kind is `native`, so a project must grant `exec.native`. `.github/workflows/release-desktop.yml` packs one archive per platform on `desktop-v*` tags.
+- **`Shell::title` and `Shell::window_size` (#64, #65).** Set the title bar and initial size `desktop::run_file_with`, `run_program_with` and `dev_file_with` open.
+- **Native multiline `CodeEditor` (#63).** The native projector uses a multiline `Editor` with a line-number gutter, live syntax spans, caret preservation on round-trip `on change`, and `Ctrl+Enter` / `Cmd+Enter` routed to `on submit`. `examples/code-editor.gr` is a multi-file workspace.
+- **Grapheme site build (`scripts/site-build`, #60).** `scripts/site-build.sh` runs `scripts/site-build/build.gr` through `grapheme site-build` under `fs.read` / `fs.write` / `compiler.compile` grants. `serve_ssr.site_build_init` and `site_build_step` stamp docs, metadata, hydration, and static files. `grapheme_ui::standard_catalog_json()` exposes the merged `grapheme-ui/v2` catalog.
+- **grapheme-lang.org v0.14 refresh (#59).** Landing, docs nav, and footers cover governed workflows, renderer-free UI, `grapheme install serve`, and `/docs/capabilities`.
 
 ### Changed
 
-- **grapheme 0.16.0 from crates.io.** Was 0.15.0. Desktop apps compile with the same language release as the current CLI.
+- **grapheme 0.16.0 from crates.io (#65, #66).** Was 0.13.1. Desktop apps compile with the same language release as the current CLI.
+- **Native desktop shell (#62).** Default window size is `1200×820` (`min 640×480`). Fallback outer padding is `16px`. A full-bleed root (`Scroll`, painted `Color`, or authored `Padding`) drops the outer shell padding and gap.
+- **Authored `Button` chrome and `width: fill` (#62, #63).** Authored `padding`, `radius`, `border`, `font`, `line_height`, `letter_spacing`, and `transform` stay on the button face. `width: fill` reaches the inner face so a full-width button hit-tests across the row.
+- **Non-auto margins (#62).** Pixel and fluid `margin` edges, including `below(...)` overrides, apply as layout insets on unfilled elements.
 
 ### Fixed
 
-- **Desktop window theme.** The standalone window pins the dark `UiTheme` that matches rndr's dark clear colour, so `rndr_view` labels such as the `Slider` caption stay readable.
-- **Desktop packaging.** The capability ships `catalog/v2.json`, `build.sh --pack` checks that the Linux binary contains the Wayland and X11 backends, a missing `libxkbcommon-x11` is an error message, and CI installs a packed archive with a stock CLI, scaffolds both templates, and opens a window under Xvfb.
+- **Desktop window theme (#65).** The standalone window pins the dark `UiTheme` that matches rndr's dark clear colour, so `rndr_view` labels such as the `Slider` caption stay readable.
+- **Desktop packaging (#65).** The capability ships `catalog/v2.json`, `build.sh --pack` checks that the Linux binary contains the Wayland and X11 backends, a missing `libxkbcommon-x11` is an error message, and CI installs a packed archive with a stock CLI, scaffolds both templates, and opens a window under Xvfb.
+- **Link interaction states (#62).** Hover, pressed, focused, and disabled `fill` and `color` paint on `Link`, including span ink and underline. Pointer leave restores the default link colour. Typography and paint reapply across viewport breakpoints.
+- **CodeEditor document switch (#63).** An external document or language change resets the body entity so undo history does not leak across files. Unauthored root fill and border follow theme changes.
 
 ## [0.6.0] - 2026-12-20
 
