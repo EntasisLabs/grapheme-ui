@@ -336,16 +336,16 @@ jobs:
           test -n "$icd"
           echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
           echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
-      - name: Install stock grapheme CLI 0.15.0
+      - name: Install stock grapheme CLI 0.16.0
         run: |
           curl -fsSL -o /tmp/grapheme-linux-x64 \
-            https://github.com/EntasisLabs/grapheme/releases/download/v0.15.0/grapheme-linux-x64
+            https://github.com/EntasisLabs/grapheme/releases/download/v0.16.0/grapheme-linux-x64
           curl -fsSL -o /tmp/SHA256SUMS \
-            https://github.com/EntasisLabs/grapheme/releases/download/v0.15.0/SHA256SUMS
+            https://github.com/EntasisLabs/grapheme/releases/download/v0.16.0/SHA256SUMS
           (cd /tmp && grep ' grapheme-linux-x64$' SHA256SUMS | sha256sum -c -)
           chmod +x /tmp/grapheme-linux-x64
           sudo mv /tmp/grapheme-linux-x64 /usr/local/bin/grapheme
-          grapheme --version | grep -q '0.15.0'
+          grapheme --version | grep -q '0.16.0'
       - name: Build and pack desktop
         run: ./capabilities/desktop/build.sh --pack
       - name: Install, scaffold, check, and open a window

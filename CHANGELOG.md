@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Depends on grapheme 0.15.0 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io.
+Depends on grapheme 0.16.0 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib`, and `grapheme-artifact` from crates.io) and rndr 0.9.1 from crates.io.
 
 ### Added
 
@@ -16,7 +16,7 @@ Depends on grapheme 0.15.0 (`grapheme-sdk`, `grapheme-runtime`, `grapheme-stdlib
 
 ### Changed
 
-- **grapheme 0.15.0 from crates.io.** Was 0.13.1. Desktop apps compile with the same language release as the current CLI.
+- **grapheme 0.16.0 from crates.io.** Was 0.15.0. Desktop apps compile with the same language release as the current CLI.
 
 ### Fixed
 

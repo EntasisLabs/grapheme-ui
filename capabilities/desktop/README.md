@@ -46,7 +46,7 @@ An unknown key is an error.
 - **Trust.** `exec.native` runs the bundled binary with your user's permissions; `PolicyGuard` does not sandbox it. The `.gr` app is still contained: the shell gives it no host I/O and no network.
 - **One archive per platform.** `serve` ships one bundle for every machine. `desktop` ships one per target.
 
-The host carries its own Grapheme compiler, the version `grapheme-ui` depends on (0.15.0). Language features added in a later CLI are not available in desktop apps until `grapheme-ui` moves to that release.
+The host carries its own Grapheme compiler, the version `grapheme-ui` depends on (0.16.0). Language features added in a later CLI are not available in desktop apps until `grapheme-ui` moves to that release.
 
 ## Install
 
