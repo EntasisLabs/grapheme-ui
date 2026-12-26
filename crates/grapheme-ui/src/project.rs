@@ -727,9 +727,47 @@ fn project_divider(
         min_height: 1.0,
         ..Layout::column()
     };
-    let entity = ctx.world.spawn((Label::new(divider_label(node)), layout));
+    let entity = ctx.world.spawn((layout,));
     set_parent(ctx.world, entity, parent);
+    sync_divider(ctx.world, entity, divider_label(node));
     Ok(leaf(entity))
+}
+
+/// The line of a divider that has no label.
+struct Rule;
+impl rndr_core::Component for Rule {}
+
+/// A labelled divider shows its label. A bare one is a hairline, held by a
+/// child so margins stay around it.
+fn sync_divider(world: &mut World, entity: Entity, label: Option<String>) {
+    let rule = children_of(world, entity)
+        .into_iter()
+        .find(|child| world.has::<Rule>(*child));
+    match (label, rule) {
+        (Some(text), rule) => {
+            if let Some(rule) = rule {
+                despawn(world, rule);
+            }
+            match world.get_mut::<Label>(entity) {
+                Some(label) => label.text = text,
+                None => world.insert(entity, Label::new(text)),
+            }
+        }
+        (None, Some(_)) => {}
+        (None, None) => {
+            world.remove::<Label>(entity);
+            let rule = world.spawn((
+                Rule,
+                Layout {
+                    width: Size::Fill,
+                    height: Size::Px(1.0),
+                    ..Layout::column()
+                },
+            ));
+            set_parent(world, rule, entity);
+            crate::style::fill_with(world, rule, Token::SubtleStroke);
+        }
+    }
 }
 
 fn update_divider(
@@ -737,9 +775,7 @@ fn update_divider(
     entity: Entity,
     node: &dyn ViewNode,
 ) -> Result<(), ViewError> {
-    if let Some(label) = ctx.world.get_mut::<Label>(entity) {
-        label.text = divider_label(node);
-    }
+    sync_divider(ctx.world, entity, divider_label(node));
     Ok(())
 }
 
@@ -748,9 +784,11 @@ fn project_text(
     parent: Entity,
     node: &dyn ViewNode,
 ) -> Result<Projected, ViewError> {
-    let entity = ctx
-        .world
-        .spawn((Label::new(text_content(node)), text_layout()));
+    let entity = ctx.world.spawn((
+        // Measuring wraps either way. Painting only does with `Wrap`.
+        Label::new(text_content(node)).overflow(TextOverflow::Wrap),
+        text_layout(),
+    ));
     set_parent(ctx.world, entity, parent);
     ctx.world.insert(entity, text_layout());
     apply_text_role(ctx, entity, node);
@@ -955,10 +993,10 @@ fn text_content(node: &dyn ViewNode) -> String {
     label_of(node, "content").unwrap_or_default()
 }
 
-fn divider_label(node: &dyn ViewNode) -> String {
+fn divider_label(node: &dyn ViewNode) -> Option<String> {
     match node.prop("label") {
-        Some(PropSlot::Text(text)) if !text.is_empty() => text.to_string(),
-        _ => "Divider".to_string(),
+        Some(PropSlot::Text(text)) if !text.is_empty() => Some(text.to_string()),
+        _ => None,
     }
 }
 

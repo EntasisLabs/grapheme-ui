@@ -1,0 +1,5 @@
+mcp BillingMcp on Billing {
+  description: "Billing tools for agents"
+  expose GetClaim as tool "get_claim"
+  expose PayClaim as tool "pay_claim"
+}

@@ -6,6 +6,7 @@
 #   - /docs/<slug>/           (all 18 DOC_NAV routes via examples/site/docs.gr)
 #   - /404.html               (examples/site/not_found.gr)
 #   - /pkg/hydrate_web.*      (one shared wasm hydration bundle)
+#   - /rndr/                  (the landing page drawn by rndr, examples/site-rndr)
 #   - CNAME, .nojekyll, favicon.svg, og.png, robots.txt, sitemap.xml
 #
 # All page rendering, docs stamping, link rewriting, hydration injection, and
@@ -126,5 +127,11 @@ mkdir -p "$out_abs/pkg"
 wasm-bindgen --target web --no-typescript \
   --out-dir "$out_abs/pkg" \
   "target/wasm32-unknown-unknown/$profile/hydrate_web.wasm"
+
+# 4. Draw the landing page with rndr (`$out/rndr`). Without it, or in a browser
+#    that can't run it, the page hydrates its HTML instead. SITE_RNDR=0 skips it.
+if [ "${SITE_RNDR:-1}" != 0 ]; then
+  OUT="$out_abs/rndr" "$root/scripts/site-rndr-build.sh"
+fi
 
 echo "Built full site in $out/ (shared wasm bundle at $out/pkg/)"

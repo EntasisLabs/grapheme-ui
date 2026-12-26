@@ -1,0 +1,18 @@
+// The two syntaxes the hero shows as "yours". `api` and `mcp` come from the
+// reference capabilities in the grapheme repository.
+
+syntax cli on Store {
+    clause command <op: Query | Mutation> as <usage: String> block Command
+}
+
+block Command {
+    clause bind <param: Param(op)> : <source: arg.<Ident> | flag.<Ident> | stdin>
+    clause print <format: json | table | text>
+}
+
+syntax job on Store {
+    clause every <unit: hour | day | week> at <time: String>
+    clause run <op: Mutation> retry <times: Int(0..=10)>
+    clause notify <channel: String>
+    required every
+}

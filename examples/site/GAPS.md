@@ -33,6 +33,13 @@ HTML has the full key set. Native degrades where rndr 0.9 has no matching widget
 - Interaction states still restyle button paint on native. A `hover` that only changes layout is CSS. The button face still follows `hover`, `pressed`, `focused`, and `disabled`.
 - Breakpoints and viewport lengths (`vw`, `vh`) follow `Viewport`. A headless world with no viewport resource is 800×600, so `below(900)` applies and `below(760)` does not until something sets the viewport.
 
+`examples/site-rndr` draws this page with rndr in the browser, and works around what native still lacks for it:
+
+- A `Markdown` node in a column that hugs has no height, because rndr's markdown view is a scrollport. The host mounts it as text and marks the inline code itself.
+- rndr insets every label by 12x8 points, and lays out a label's vertical margins centered, so unequal ones shift the text by half the difference.
+- A node a column stretches is sized before it has its width, so text that wraps inside it got too little height. The host makes those nodes `fill`.
+- The footer's link groups stay stacked at 600px; the inline row is HTML's.
+
 ## 3. Browser effects, live runs, playground, and docs (Phase 3)
 
 `examples/hydrate` and `HtmlSession` attach to `data-gr-key` / `data-gr-target-*` and register the `browser` host capability module (`browser.run_grapheme`, `browser.location`, `browser.replace_url`, `browser.copy_text`, `browser.share_playground`, `browser.encode_share`, `browser.decode_share`) with no new Grapheme syntax. On attach, `hydrate-web` invokes `task Init` when declared.

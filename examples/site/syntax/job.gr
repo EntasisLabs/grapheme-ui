@@ -1,0 +1,5 @@
+job BillingRun on Billing {
+  every day at "02:00"
+  run PayClaim retry 3
+  notify "#billing"
+}

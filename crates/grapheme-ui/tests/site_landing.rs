@@ -36,6 +36,24 @@ fn meta() -> PageMeta {
     }
 }
 
+/// The cards are strings on the page, but the files are what the compiler
+/// checks, so the two may not drift.
+#[test]
+fn syntax_cards_show_the_files_in_syntax() {
+    let page = std::fs::read_to_string(landing()).expect("landing.gr");
+    for id in ["view", "api", "mcp", "cli", "job"] {
+        let file = landing().with_file_name("syntax").join(format!("{id}.gr"));
+        let code = std::fs::read_to_string(&file).expect("syntax file");
+        let literal = serde_json::to_string(&code).expect("quoted");
+        assert!(
+            page.contains(&format!("{{ id: \"{id}\", "))
+                && page.contains(&format!("code: {literal}")),
+            "the {id} card differs from {}",
+            file.display()
+        );
+    }
+}
+
 #[test]
 fn landing_page_renders_the_production_sections() {
     let page = render_path(&landing(), Some("LandingApp"), &meta()).expect("landing.gr renders");
@@ -62,7 +80,7 @@ fn landing_page_renders_the_production_sections() {
         html.contains("cargo install grapheme-cli --locked"),
         "NextStep shows crates.io CLI install"
     );
-    assert!(html.contains("v0.14"), "footer reflects v0.14 release");
+    assert!(html.contains("v0.16"), "footer reflects v0.16 release");
     assert!(
         !html.contains("A counter the wasm runtime can drive."),
         "the counter demo is not on the production landing page"
