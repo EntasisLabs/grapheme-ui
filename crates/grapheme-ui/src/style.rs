@@ -77,24 +77,30 @@ enum LengthVal {
 impl LengthVal {
     fn from_fluid(length: &FluidLength) -> Result<Self, GraphemeUiError> {
         validate_fluid(length)?;
-        if fluid_uses_viewport(length) {
+        if fluid_uses_viewport(length) || fluid_uses_font(length) {
             Ok(Self::Fluid(length.clone()))
         } else {
             Ok(Self::Fixed(
-                eval_fluid_f64(length, (800.0, 600.0)).max(0.0) as f32
+                eval_fluid_f64(length, (800.0, 600.0), ROOT_EM).max(0.0) as f32,
             ))
         }
     }
 
     fn resolve(&self, viewport: (f32, f32)) -> f32 {
+        self.resolve_at(viewport, ROOT_EM as f32)
+    }
+
+    /// [`Self::resolve`] on an element whose font size is `em`, the size `ch`
+    /// counts in.
+    fn resolve_at(&self, viewport: (f32, f32), em: f32) -> f32 {
         match self {
             Self::Fixed(px) => *px,
-            Self::Fluid(expr) => eval_fluid_f64(expr, viewport).max(0.0) as f32,
+            Self::Fluid(expr) => eval_fluid_f64(expr, viewport, f64::from(em)).max(0.0) as f32,
         }
     }
 
     fn is_viewport_dependent(&self) -> bool {
-        matches!(self, Self::Fluid(_))
+        matches!(self, Self::Fluid(expr) if fluid_uses_viewport(expr))
     }
 }
 
@@ -886,6 +892,11 @@ pub(crate) fn sync_text(world: &mut World, entity: Entity, style: &Style) {
     }
 }
 
+/// Fill `entity` with a theme token, and again when the theme changes.
+pub(crate) fn fill_with(world: &mut World, entity: Entity, token: Token) {
+    remember(world, entity, Some(StyleColor::Token(token)), true);
+}
+
 fn remember(world: &mut World, entity: Entity, color: Option<StyleColor>, fill: bool) {
     let Some(color) = color else {
         if fill {
@@ -1185,12 +1196,19 @@ fn resolve_style(style: &Style, viewport: (f32, f32)) -> ResolvedStyle {
         None if paint.font_size.is_some() => active.default_line_ratio,
         None => None,
     };
+    let em = paint.font_size.unwrap_or(ROOT_EM as f32);
     ResolvedStyle {
         width: active.width.as_ref().map(|size| size.resolve(viewport)),
         height: active.height.as_ref().map(|size| size.resolve(viewport)),
-        min_width: active.min_width.as_ref().map(|len| len.resolve(viewport)),
+        min_width: active
+            .min_width
+            .as_ref()
+            .map(|len| len.resolve_at(viewport, em)),
         min_height: active.min_height.as_ref().map(|len| len.resolve(viewport)),
-        max_width: active.max_width.as_ref().map(|len| len.resolve(viewport)),
+        max_width: active
+            .max_width
+            .as_ref()
+            .map(|len| len.resolve_at(viewport, em)),
         max_height: active.max_height.as_ref().map(|len| len.resolve(viewport)),
         padding: active.padding.as_ref().map(|edges| edges.resolve(viewport)),
         gap: active.gap.as_ref().map(|len| len.resolve(viewport)),
@@ -1996,7 +2014,31 @@ fn fluid_uses_viewport(length: &FluidLength) -> bool {
     }
 }
 
-fn eval_fluid_f64(length: &FluidLength, viewport: (f32, f32)) -> f64 {
+/// Whether `length` counts in the element's own font size.
+fn fluid_uses_font(length: &FluidLength) -> bool {
+    match length {
+        FluidLength::Unit { unit, .. } => matches!(unit, LengthUnit::Ch),
+        FluidLength::Clamp {
+            min,
+            preferred,
+            max,
+        } => [min, preferred, max]
+            .into_iter()
+            .any(|arg| fluid_uses_font(arg)),
+        FluidLength::Min(args) | FluidLength::Max(args) => args.iter().any(fluid_uses_font),
+        FluidLength::Add { left, right } | FluidLength::Sub { left, right } => {
+            fluid_uses_font(left) || fluid_uses_font(right)
+        }
+    }
+}
+
+/// Points in one `rem`.
+const ROOT_EM: f64 = 16.0;
+/// Advance of `0` in ems. 0.6 in most monospace faces and near it in the text
+/// faces pages use, so the measure is close to a browser's without shaping.
+const CH_PER_EM: f64 = 0.6;
+
+fn eval_fluid_f64(length: &FluidLength, viewport: (f32, f32), em: f64) -> f64 {
     match length {
         FluidLength::Unit { value, unit } => {
             let v = value.as_f64();
@@ -2005,7 +2047,7 @@ fn eval_fluid_f64(length: &FluidLength, viewport: (f32, f32)) -> f64 {
                 LengthUnit::Rem | LengthUnit::Em => v * 16.0,
                 LengthUnit::Vw => v * f64::from(viewport.0) / 100.0,
                 LengthUnit::Vh => v * f64::from(viewport.1) / 100.0,
-                LengthUnit::Ch => v * 8.8,
+                LengthUnit::Ch => v * em * CH_PER_EM,
             }
         }
         FluidLength::Clamp {
@@ -2013,30 +2055,30 @@ fn eval_fluid_f64(length: &FluidLength, viewport: (f32, f32)) -> f64 {
             preferred,
             max,
         } => {
-            let lo = eval_fluid_f64(min, viewport);
-            let pref = eval_fluid_f64(preferred, viewport);
-            let hi = eval_fluid_f64(max, viewport);
+            let lo = eval_fluid_f64(min, viewport, em);
+            let pref = eval_fluid_f64(preferred, viewport, em);
+            let hi = eval_fluid_f64(max, viewport, em);
             pref.min(hi).max(lo)
         }
         FluidLength::Min(args) => {
             let mut best = f64::INFINITY;
             for arg in args {
-                best = best.min(eval_fluid_f64(arg, viewport));
+                best = best.min(eval_fluid_f64(arg, viewport, em));
             }
             best
         }
         FluidLength::Max(args) => {
             let mut best = f64::NEG_INFINITY;
             for arg in args {
-                best = best.max(eval_fluid_f64(arg, viewport));
+                best = best.max(eval_fluid_f64(arg, viewport, em));
             }
             best
         }
         FluidLength::Add { left, right } => {
-            eval_fluid_f64(left, viewport) + eval_fluid_f64(right, viewport)
+            eval_fluid_f64(left, viewport, em) + eval_fluid_f64(right, viewport, em)
         }
         FluidLength::Sub { left, right } => {
-            eval_fluid_f64(left, viewport) - eval_fluid_f64(right, viewport)
+            eval_fluid_f64(left, viewport, em) - eval_fluid_f64(right, viewport, em)
         }
     }
 }

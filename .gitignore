@@ -12,4 +12,4 @@ capabilities/serve/dist/
 capabilities/desktop/bin/
 capabilities/desktop/dist/
 examples/serve-demo/public/pkg/
-examples/site-hero/pkg/
+examples/site-rndr/pkg/

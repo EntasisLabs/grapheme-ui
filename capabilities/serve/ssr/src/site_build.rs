@@ -370,7 +370,13 @@ pub fn op_site_build_step(args: &JsonValue) -> Result<JsonValue, String> {
                 .take()
                 .ok_or("missing pending_source for top page")?;
             let meta = top_page_meta(page);
-            let html = render_and_inject(result, Some(page.glyph), &meta, &source)?;
+            let html = render_and_inject(
+                result,
+                Some(page.glyph),
+                &meta,
+                &source,
+                page.src_file == "landing.gr",
+            )?;
             let dest = format!("{}/{}", state.out_dir, page.out_rel);
             state.phase = Phase::TopPageWrite;
             Ok(json!({
@@ -488,7 +494,7 @@ pub fn op_site_build_step(args: &JsonValue) -> Result<JsonValue, String> {
                 .unwrap_or_else(|| "Grapheme documentation.".to_string());
             let canonical = format!("{ORIGIN}/docs/{}", entry.slug);
             let meta = doc_page_meta(entry.title, &desc, &canonical);
-            let html = render_and_inject(result, Some("DocsApp"), &meta, &stamped)?;
+            let html = render_and_inject(result, Some("DocsApp"), &meta, &stamped, false)?;
             state.sitemap_urls.push(canonical);
             state.phase = Phase::DocWrite;
             let dest = format!("{}/docs/{}/index.html", state.out_dir, entry.slug);
@@ -681,6 +687,7 @@ fn render_and_inject(
     glyph: Option<&str>,
     meta: &PageMeta,
     source: &str,
+    rndr: bool,
 ) -> Result<String, String> {
     let artifact_val = compile_result
         .get("artifact")
@@ -695,10 +702,12 @@ fn render_and_inject(
     let page = session
         .render_document(meta)
         .map_err(|e| format!("render html: {e}"))?;
-    inject_site_hydration(&page.html, source)
+    inject_site_hydration(&page.html, source, rndr)
 }
 
-pub fn inject_site_hydration(page: &str, source: &str) -> Result<String, String> {
+/// Add the program and the script that runs it to a rendered page. With `rndr`,
+/// `/rndr/site.js` is asked to draw the page before the HTML is hydrated.
+pub fn inject_site_hydration(page: &str, source: &str, rndr: bool) -> Result<String, String> {
     if source.to_ascii_lowercase().contains("</script>") {
         return Err("embedded .gr source contains </script>".to_string());
     }
@@ -728,11 +737,22 @@ pub fn inject_site_hydration(page: &str, source: &str) -> Result<String, String>
     </noscript>
 "#;
 
+    // rndr draws the page when it can. The hydration bundle is only fetched
+    // for the HTML, which a click before rndr is ready also settles for.
+    let takeover = if rndr {
+        r#"      const drawn = await import("/rndr/site.js").then((site) => {
+        site.hooks.html = hydrateHtml;
+        return site.start(() => pending.length > 0);
+      }).catch(() => false);
+      if (!drawn) hydrateHtml();
+"#
+    } else {
+        "      hydrateHtml();\n"
+    };
     let snippet = format!(
         r#"    <script type="text/grapheme" id="gr-program">
 {source}</script>
     <script type="module">
-      import init, {{ hydrate }} from "/pkg/hydrate_web.js";
       const source = document.getElementById("gr-program").textContent;
       const root = document.getElementById("gr-root");
       const pending = [];
@@ -741,7 +761,8 @@ pub fn inject_site_hydration(page: &str, source: &str) -> Result<String, String>
         if (target) pending.push(target);
       }};
       if (root) root.addEventListener("click", capture);
-      init().then(() => {{
+      const hydrateHtml = () => import("/pkg/hydrate_web.js").then(async ({{ default: init, hydrate }}) => {{
+        await init();
         if (root) root.removeEventListener("click", capture);
         hydrate(source);
         for (const el of pending.splice(0)) el.click();
@@ -751,7 +772,7 @@ pub fn inject_site_hydration(page: &str, source: &str) -> Result<String, String>
           root.setAttribute("data-gr-error", String(err));
         }}
       }});
-    </script>
+{takeover}    </script>
 "#
     );
 
@@ -1073,11 +1094,15 @@ See [changelog](../CHANGELOG.md#v0140), [ex1](../examples/hello.gr), [ex2](examp
     #[test]
     fn injects_hydration_and_rejects_closing_script() {
         let page = "<html>\n  <head>\n  </head>\n  <body>\n    <div id=\"gr-root\"></div>\n  </body>\n</html>";
-        let html = inject_site_hydration(page, "query Main {}").expect("inject");
+        let html = inject_site_hydration(page, "query Main {}", false).expect("inject");
         assert!(html.contains("data-gr-fallback"));
         assert!(html.contains("<noscript>"));
         assert!(html.contains(r#"id="gr-program""#));
         assert!(html.contains("/pkg/hydrate_web.js"));
-        assert!(inject_site_hydration(page, "a </SCRIPT> b").is_err());
+        assert!(!html.contains("/rndr/site.js"));
+        let drawn = inject_site_hydration(page, "query Main {}", true).expect("inject");
+        assert!(drawn.contains("/rndr/site.js"));
+        assert!(drawn.contains("/pkg/hydrate_web.js"));
+        assert!(inject_site_hydration(page, "a </SCRIPT> b", false).is_err());
     }
 }

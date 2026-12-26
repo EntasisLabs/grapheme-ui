@@ -221,7 +221,9 @@ fn grapheme_tokens(text: &str) -> Vec<(Range<usize>, CodeToken)> {
             let start = i;
             i = scan_ident(bytes, i);
             let word = &text[start..i];
-            if let Some(token) = classify_word(word, bytes, i) {
+            let token = classify_word(word, bytes, i)
+                .or_else(|| leads_line(text, start, i).then_some(CodeToken::Keyword));
+            if let Some(token) = token {
                 push(&mut out, start..i, token);
             }
             prev = Some(b'a');
@@ -245,6 +247,25 @@ fn push(out: &mut Vec<(Range<usize>, CodeToken)>, range: Range<usize>, token: Co
         return;
     }
     out.push((range, token));
+}
+
+/// Whether the word at `start..end` opens its line and another word or a
+/// string follows it on that line.
+///
+/// Only declarations and clauses read that way, and a syntax extension
+/// (RFC-0021) may name either anything: `api Billing on Store`,
+/// `bind id: path.id`. A list of known words cannot cover them.
+fn leads_line(text: &str, start: usize, end: usize) -> bool {
+    let line = text[..start].rfind('\n').map_or(0, |at| at + 1);
+    let rest = text[end..].trim_start_matches([' ', '\t']).as_bytes();
+    if !text[line..start].trim().is_empty() || rest.len() == text.len() - end {
+        return false;
+    }
+    match rest.first() {
+        Some(b'"') => true,
+        // `fn main()` is a call after a stray word, not a clause.
+        first => ident_start(first.copied()) && rest.get(scan_ident(rest, 0)) != Some(&b'('),
+    }
 }
 
 fn classify_word(word: &str, bytes: &[u8], mut i: usize) -> Option<CodeToken> {
@@ -382,6 +403,17 @@ view PageView on Page {
                 .iter()
                 .any(|(word, kind)| { *word == "fn" && *kind == CodeToken::Keyword })
         );
+    }
+
+    #[test]
+    fn extension_declarations_and_clauses_read_as_keywords() {
+        let text = "api Billing on Store {\n  expose Get as get \"/x\" {\n    bind id: path.id\n  }\n  notify \"#a\"\n  title: Text\n  description: \"d\"\n}";
+        let words: Vec<&str> = kinds(text)
+            .into_iter()
+            .filter(|(_, kind)| *kind == CodeToken::Keyword)
+            .map(|(word, _)| word)
+            .collect();
+        assert_eq!(words, ["api", "on", "expose", "bind", "notify"]);
     }
 
     #[test]

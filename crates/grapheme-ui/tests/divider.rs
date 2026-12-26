@@ -70,3 +70,31 @@ fn divider_compiles_projects_and_appears_in_the_access_tree() {
         .expect("Divider appears in the access tree");
     assert_eq!(access.name, "Section");
 }
+
+#[test]
+fn a_bare_divider_is_a_hairline_and_not_text() {
+    let mut app = App::new();
+    install(&mut app);
+    let parent = app.world_mut().spawn((Layout {
+        width: Size::Fill,
+        height: Size::Fill,
+        ..Layout::column()
+    },));
+    let source = SOURCE.replace("Divider(label: \"Section\")", "Divider");
+    assert_ne!(source, SOURCE);
+    let surface = GraphemeSurface::builder()
+        .element_catalog(catalog_with_divider())
+        .mount(app.world_mut(), parent, &source, Some("App"))
+        .expect("a bare Divider mounts");
+    app.update();
+    let rule = surface
+        .projected_nodes(app.world())
+        .into_iter()
+        .find(|node| node.key.ends_with("/rule"))
+        .expect("Divider is projected")
+        .entity;
+    let world = app.world();
+    assert!(!world.has::<rndr_core::Label>(rule));
+    let height = world.get::<rndr_core::Rect>(rule).expect("laid out").h;
+    assert_eq!(height, 1.0);
+}
