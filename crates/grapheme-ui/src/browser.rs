@@ -203,15 +203,35 @@ pub trait BrowserEffects: Send + Sync {
     ) -> Result<JsonValue, HostCallError> {
         Ok(self.invoke_server_action(name, route, payload))
     }
+
+    /// Invoke an externally bridged client capability (such as `unkernel.exec`)
+    /// registered on `window.__graphemeCapabilities[module][op]` in a browser.
+    ///
+    /// Like [`Self::invoke_server_action_result`], browser runtimes may return
+    /// an async-pending suspension error so the synchronous `StoreSession` aborts
+    /// cleanly and replays once the JS Promise resolves.
+    fn invoke_client_capability_result(
+        &self,
+        module: &str,
+        op: &str,
+        _args: &JsonValue,
+    ) -> Result<JsonValue, HostCallError> {
+        Err(HostCallError::Fatal(format!(
+            "client capability '{module}.{op}' requires a browser bridge (register window.__graphemeCapabilities.{module}.{op})"
+        )))
+    }
 }
 
 type ActionHandler = Box<dyn Fn(&str, &str, &JsonValue) -> JsonValue + Send + Sync>;
+type ClientCapabilityHandler =
+    Box<dyn Fn(&str, &str, &JsonValue) -> Result<JsonValue, HostCallError> + Send + Sync>;
 
 /// In-memory [`BrowserEffects`] for tests, SSR, and native desktop sessions.
 #[derive(Default)]
 pub struct HeadlessBrowserEffects {
     state: Mutex<HeadlessState>,
     action_handler: Option<ActionHandler>,
+    client_handler: Option<ClientCapabilityHandler>,
 }
 
 impl std::fmt::Debug for HeadlessBrowserEffects {
@@ -219,6 +239,7 @@ impl std::fmt::Debug for HeadlessBrowserEffects {
         f.debug_struct("HeadlessBrowserEffects")
             .field("state", &self.state)
             .field("has_action_handler", &self.action_handler.is_some())
+            .field("has_client_handler", &self.client_handler.is_some())
             .finish()
     }
 }
@@ -261,6 +282,7 @@ impl HeadlessBrowserEffects {
                 copied: Vec::new(),
             }),
             action_handler: None,
+            client_handler: None,
         }
     }
 
@@ -270,6 +292,15 @@ impl HeadlessBrowserEffects {
         F: Fn(&str, &str, &JsonValue) -> JsonValue + Send + Sync + 'static,
     {
         self.action_handler = Some(Box::new(handler));
+        self
+    }
+
+    /// Attach a custom client-capability handler (e.g. mocking `unkernel.*`) for headless tests.
+    pub fn with_client_capability_handler<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&str, &str, &JsonValue) -> Result<JsonValue, HostCallError> + Send + Sync + 'static,
+    {
+        self.client_handler = Some(Box::new(handler));
         self
     }
 
@@ -336,6 +367,20 @@ impl BrowserEffects for HeadlessBrowserEffects {
             "diagnostic": format!("serve.action('{name}') requires an active Grapheme server"),
         })
     }
+
+    fn invoke_client_capability_result(
+        &self,
+        module: &str,
+        op: &str,
+        args: &JsonValue,
+    ) -> Result<JsonValue, HostCallError> {
+        if let Some(handler) = &self.client_handler {
+            return handler(module, op, args);
+        }
+        Err(HostCallError::Fatal(format!(
+            "client capability '{module}.{op}' requires a browser bridge (register window.__graphemeCapabilities.{module}.{op})"
+        )))
+    }
 }
 
 /// Register the `browser` and `serve` host modules on `registry` so tasks can
@@ -394,7 +439,114 @@ pub fn register_browser_module(registry: &mut ModuleRegistry) {
     });
 }
 
-/// Capability interceptor handling all `browser.*` and `serve.action` ops against `effects`.
+fn is_builtin_browser_or_stdlib_module(module: &str) -> bool {
+    matches!(
+        module,
+        "core" | "json" | "csv" | "yaml" | "html" | "browser" | "serve"
+    )
+}
+
+fn is_host_only_module(module: &str) -> bool {
+    matches!(
+        module,
+        "fs" | "io"
+            | "net"
+            | "http"
+            | "tcp"
+            | "sql"
+            | "surreal"
+            | "secrets"
+            | "env"
+            | "smtp"
+            | "compiler"
+            | "process"
+            | "os"
+    )
+}
+
+/// Scan a compiled artifact's MIR and register any external client capability
+/// modules (such as `unkernel.*`) as `MirV1` host modules on `registry`, so
+/// browser hydration can dispatch them through [`BrowserEffects::invoke_client_capability_result`].
+#[cfg(feature = "html")]
+pub fn register_artifact_client_modules(
+    registry: &mut ModuleRegistry,
+    artifact: &grapheme_artifact::ArtifactEnvelope,
+) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut ops_by_module: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for function in &artifact.payload.mir.functions {
+        for block in &function.blocks {
+            for inst in &block.instructions {
+                let grapheme_artifact::MirInst::Call {
+                    module,
+                    op,
+                    capability,
+                    ..
+                } = inst
+                else {
+                    continue;
+                };
+                let module_id = module
+                    .as_deref()
+                    .map(str::to_ascii_lowercase)
+                    .or_else(|| capability.0.split('.').next().map(str::to_ascii_lowercase));
+                let Some(module_id) = module_id else {
+                    continue;
+                };
+                if module_id.is_empty()
+                    || is_builtin_browser_or_stdlib_module(&module_id)
+                    || is_host_only_module(&module_id)
+                {
+                    continue;
+                }
+                let op_name = if !op.is_empty() {
+                    op.as_str()
+                } else {
+                    capability
+                        .0
+                        .split_once('.')
+                        .map(|(_, rhs)| rhs)
+                        .unwrap_or("")
+                };
+                if !op_name.is_empty() {
+                    ops_by_module
+                        .entry(module_id)
+                        .or_default()
+                        .insert(op_name.to_string());
+                }
+            }
+        }
+    }
+
+    for (module_id, ops) in ops_by_module {
+        registry.register_host_module(ModuleManifest {
+            module_id: module_id.clone(),
+            version: "0.1.0".to_string(),
+            abi: ModuleAbi::MirV1,
+            entrypoint: module_id,
+            exported_ops: ops
+                .into_iter()
+                .map(|op| ExportedOp {
+                    op,
+                    input_schema_ref: None,
+                    output_schema_ref: None,
+                    effect: EffectKind::Io,
+                })
+                .collect(),
+            required_capabilities: Vec::new(),
+            limits: ResourceLimits {
+                max_cpu_ms: 60_000,
+                max_memory_mb: 256,
+                max_io_bytes: 32 * 1024 * 1024,
+                max_network_calls: 0,
+            },
+        });
+    }
+}
+
+/// Capability interceptor handling `browser.*`, `serve.action`, and externally
+/// bridged client capabilities (e.g. `unkernel.*`) against `effects`.
 pub fn dispatch_browser_call(
     effects: &dyn BrowserEffects,
     call: &CapabilityCall,
@@ -438,7 +590,14 @@ pub fn dispatch_browser_call(
         };
     }
     if module != "browser" {
-        return None;
+        if is_builtin_browser_or_stdlib_module(&module) || is_host_only_module(&module) {
+            return None;
+        }
+        return Some(effects.invoke_client_capability_result(
+            &module,
+            call.op.as_str(),
+            &call.args,
+        ));
     }
 
     let result = match call.op.as_str() {
@@ -1162,5 +1321,54 @@ query NeedsHttp {
         assert_eq!(ok["action"], "SaveNote");
         assert_eq!(ok["route"], "/posts/abc");
         assert_eq!(ok["echo"], "hello");
+    }
+
+    #[test]
+    fn client_capability_dispatches_to_bridge_and_fails_closed_headless() {
+        let call = CapabilityCall {
+            capability: "unkernel.exec".to_string(),
+            module: Some("unkernel".to_string()),
+            op: "exec".to_string(),
+            args: json!({ "cmd": "uname", "args": ["-a"] }),
+            arg_count: 2,
+            step_index: 0,
+        };
+
+        let headless = HeadlessBrowserEffects::new();
+        let err = dispatch_browser_call(&headless, &call)
+            .expect("handled")
+            .expect_err("must fail closed without client bridge");
+        let msg = format!("{err:?}");
+        assert!(msg.contains("unkernel.exec"), "{msg}");
+
+        let wired =
+            HeadlessBrowserEffects::new().with_client_capability_handler(|module, op, args| {
+                Ok(json!({
+                    "ok": true,
+                    "module": module,
+                    "op": op,
+                    "stdout": format!("Linux unkernel ({})", args["cmd"].as_str().unwrap_or("")),
+                }))
+            });
+        let ok = dispatch_browser_call(&wired, &call)
+            .expect("handled")
+            .expect("client bridge succeeds");
+        assert_eq!(ok["ok"], true);
+        assert_eq!(ok["module"], "unkernel");
+        assert_eq!(ok["op"], "exec");
+        assert_eq!(ok["stdout"], "Linux unkernel (uname)");
+
+        let fs_call = CapabilityCall {
+            capability: "fs.read_file".to_string(),
+            module: Some("fs".to_string()),
+            op: "read_file".to_string(),
+            args: json!({ "path": "/etc/passwd" }),
+            arg_count: 1,
+            step_index: 0,
+        };
+        assert!(
+            dispatch_browser_call(&wired, &fs_call).is_none(),
+            "host-only modules like fs must not dispatch to JS client bridge"
+        );
     }
 }

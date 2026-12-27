@@ -20,12 +20,26 @@ use web_sys::{
 const ASYNC_ACTION_PENDING: &str = "__GR_ASYNC_ACTION_PENDING__";
 
 #[derive(Clone)]
+enum PendingAsyncCall {
+    ServerAction(PendingServerAction),
+    ClientCapability(PendingClientCapability),
+}
+
+#[derive(Clone)]
 struct PendingServerAction {
     key: String,
     name: String,
     route: String,
     payload: serde_json::Value,
     client_state: Option<serde_json::Value>,
+}
+
+#[derive(Clone)]
+struct PendingClientCapability {
+    key: String,
+    module: String,
+    op: String,
+    args: serde_json::Value,
 }
 
 struct WebBrowserEffects;
@@ -84,23 +98,195 @@ impl BrowserEffects for WebBrowserEffects {
         route: &str,
         payload: &serde_json::Value,
     ) -> Result<serde_json::Value, HostCallError> {
+        let seq = DISPATCH_CALL_SEQ.with(|c| {
+            let cur = c.get();
+            c.set(cur.wrapping_add(1));
+            cur
+        });
         let payload_str = serde_json::to_string(payload).unwrap_or_default();
-        let key = format!("{name}\0{route}\0{payload_str}");
+        let key = format!("serve\0{seq}\0{name}\0{route}\0{payload_str}");
         if let Some(cached) = ACTION_RESULTS.with(|cache| cache.borrow().get(&key).cloned()) {
+            DISPATCH_CONSUMED_KEYS.with(|keys| keys.borrow_mut().push(key));
             return Ok(cached);
         }
         let client_state = CURRENT_CLIENT_STATE.with(|slot| slot.borrow().clone());
         PENDING_ACTION.with(|slot| {
-            *slot.borrow_mut() = Some(PendingServerAction {
+            *slot.borrow_mut() = Some(PendingAsyncCall::ServerAction(PendingServerAction {
                 key,
                 name: name.to_string(),
                 route: route.to_string(),
                 payload: payload.clone(),
                 client_state,
-            });
+            }));
         });
         Err(HostCallError::Fatal(ASYNC_ACTION_PENDING.to_string()))
     }
+
+    fn invoke_client_capability_result(
+        &self,
+        module: &str,
+        op: &str,
+        args: &serde_json::Value,
+    ) -> Result<serde_json::Value, HostCallError> {
+        let seq = DISPATCH_CALL_SEQ.with(|c| {
+            let cur = c.get();
+            c.set(cur.wrapping_add(1));
+            cur
+        });
+        let args_str = serde_json::to_string(args).unwrap_or_default();
+        let key = format!("cap\0{seq}\0{module}\0{op}\0{args_str}");
+        if let Some(cached) = ACTION_RESULTS.with(|cache| cache.borrow().get(&key).cloned()) {
+            DISPATCH_CONSUMED_KEYS.with(|keys| keys.borrow_mut().push(key));
+            return Ok(cached);
+        }
+        PENDING_ACTION.with(|slot| {
+            *slot.borrow_mut() = Some(PendingAsyncCall::ClientCapability(
+                PendingClientCapability {
+                    key,
+                    module: module.to_string(),
+                    op: op.to_string(),
+                    args: args.clone(),
+                },
+            ));
+        });
+        Err(HostCallError::Fatal(ASYNC_ACTION_PENDING.to_string()))
+    }
+}
+
+fn is_forbidden_js_prop(name: &str) -> bool {
+    matches!(
+        name,
+        "__proto__"
+            | "constructor"
+            | "prototype"
+            | "__defineGetter__"
+            | "__defineSetter__"
+            | "__lookupGetter__"
+            | "__lookupSetter__"
+            | "toString"
+            | "valueOf"
+            | "hasOwnProperty"
+    )
+}
+
+async fn invoke_js_client_capability(pending: &PendingClientCapability) -> serde_json::Value {
+    if is_forbidden_js_prop(&pending.module) || is_forbidden_js_prop(&pending.op) {
+        return client_cap_error(
+            &pending.module,
+            &pending.op,
+            "refusing forbidden prototype property in client capability lookup",
+        );
+    }
+    let Some(window) = web_sys::window() else {
+        return client_cap_error(&pending.module, &pending.op, "browser window unavailable");
+    };
+    let registry_val = match Reflect::get(
+        window.as_ref(),
+        &JsValue::from_str("__graphemeCapabilities"),
+    ) {
+        Ok(val) if val.is_object() => val,
+        _ => {
+            return client_cap_error(
+                &pending.module,
+                &pending.op,
+                &format!(
+                    "window.__graphemeCapabilities.{} is not registered (load client bridge script)",
+                    pending.module
+                ),
+            );
+        }
+    };
+    let registry_obj: js_sys::Object = registry_val.unchecked_into();
+    let mod_key = JsValue::from_str(&pending.module);
+    if !js_sys::Object::has_own(&registry_obj, &mod_key) {
+        return client_cap_error(
+            &pending.module,
+            &pending.op,
+            &format!("client capability module '{}' not found", pending.module),
+        );
+    }
+    let mod_val = match Reflect::get(&registry_obj, &mod_key) {
+        Ok(val) if val.is_object() => val,
+        _ => {
+            return client_cap_error(
+                &pending.module,
+                &pending.op,
+                &format!("client capability module '{}' not found", pending.module),
+            );
+        }
+    };
+    let mod_obj: js_sys::Object = mod_val.unchecked_into();
+    let op_key = JsValue::from_str(&pending.op);
+    if !js_sys::Object::has_own(&mod_obj, &op_key) {
+        return client_cap_error(
+            &pending.module,
+            &pending.op,
+            &format!(
+                "client capability op '{}.{}' is not an own property",
+                pending.module, pending.op
+            ),
+        );
+    }
+    let func_val = match Reflect::get(&mod_obj, &op_key) {
+        Ok(val) if val.is_function() => val,
+        _ => {
+            return client_cap_error(
+                &pending.module,
+                &pending.op,
+                &format!(
+                    "client capability op '{}.{}' is not a function",
+                    pending.module, pending.op
+                ),
+            );
+        }
+    };
+    let func: js_sys::Function = func_val.unchecked_into();
+    let args_json = serde_json::to_string(&pending.args).unwrap_or_else(|_| "{}".to_string());
+    let js_args = js_sys::JSON::parse(&args_json).unwrap_or_else(|_| js_sys::Object::new().into());
+    let call_out = match func.call1(&mod_obj, &js_args) {
+        Ok(val) => val,
+        Err(err) => {
+            return client_cap_error(&pending.module, &pending.op, &format!("JS error: {err:?}"));
+        }
+    };
+    let resolved = if let Ok(promise) = call_out.clone().dyn_into::<js_sys::Promise>() {
+        match JsFuture::from(promise).await {
+            Ok(val) => val,
+            Err(err) => {
+                return client_cap_error(
+                    &pending.module,
+                    &pending.op,
+                    &format!("rejected promise: {err:?}"),
+                );
+            }
+        }
+    } else {
+        call_out
+    };
+    match js_sys::JSON::stringify(&resolved)
+        .ok()
+        .and_then(|s| s.as_string())
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+    {
+        Some(val) => val,
+        None => client_cap_error(
+            &pending.module,
+            &pending.op,
+            "client capability returned a non-JSON-serializable value",
+        ),
+    }
+}
+
+fn client_cap_error(module: &str, op: &str, diagnostic: &str) -> serde_json::Value {
+    serde_json::json!({
+        "ok": false,
+        "exit_code": 1,
+        "stdout": "",
+        "stderr": diagnostic,
+        "error": diagnostic,
+        "module": module,
+        "op": op,
+    })
 }
 
 async fn fetch_server_action(pending: &PendingServerAction) -> serde_json::Value {
@@ -213,7 +399,10 @@ thread_local! {
     static NAV_INSTALLED: Cell<bool> = const { Cell::new(false) };
     static NAV_EPOCH: Cell<u64> = const { Cell::new(0) };
     static ACTION_RESULTS: RefCell<HashMap<String, serde_json::Value>> = RefCell::new(HashMap::new());
-    static PENDING_ACTION: RefCell<Option<PendingServerAction>> = const { RefCell::new(None) };
+    static DISPATCH_CALL_SEQ: Cell<u32> = const { Cell::new(0) };
+    static DISPATCH_CONSUMED_KEYS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static IN_FLIGHT_ASYNC: Cell<usize> = const { Cell::new(0) };
+    static PENDING_ACTION: RefCell<Option<PendingAsyncCall>> = const { RefCell::new(None) };
     static CURRENT_CLIENT_STATE: RefCell<Option<serde_json::Value>> = const { RefCell::new(None) };
 }
 
@@ -343,6 +532,8 @@ fn dispatch_and_paint(dom_event: &DomEvent) -> Result<(), JsValue> {
     CURRENT_CLIENT_STATE.with(|slot| {
         *slot.borrow_mut() = client_state;
     });
+    DISPATCH_CALL_SEQ.with(|c| c.set(0));
+    DISPATCH_CONSUMED_KEYS.with(|keys| keys.borrow_mut().clear());
     PENDING_ACTION.with(|slot| {
         *slot.borrow_mut() = None;
     });
@@ -361,20 +552,43 @@ fn dispatch_and_paint(dom_event: &DomEvent) -> Result<(), JsValue> {
 
     let patches = match dispatch_result {
         Ok(patches) => {
-            ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
+            let consumed =
+                DISPATCH_CONSUMED_KEYS.with(|keys| std::mem::take(&mut *keys.borrow_mut()));
+            ACTION_RESULTS.with(|cache| {
+                let mut map = cache.borrow_mut();
+                for k in consumed {
+                    map.remove(&k);
+                }
+                if IN_FLIGHT_ASYNC.with(Cell::get) == 0 {
+                    map.clear();
+                }
+            });
             patches
         }
         Err(err) => {
-            if let Some(pending) = PENDING_ACTION.with(|slot| slot.borrow_mut().take()) {
+            let is_async_pending = err.to_string().contains(ASYNC_ACTION_PENDING);
+            let pending = PENDING_ACTION.with(|slot| slot.borrow_mut().take());
+            if is_async_pending && let Some(pending) = pending {
                 let epoch = NAV_EPOCH.with(Cell::get);
                 let replay_event = dom_event.clone();
+                IN_FLIGHT_ASYNC.with(|c| c.set(c.get().saturating_add(1)));
                 wasm_bindgen_futures::spawn_local(async move {
-                    let response = fetch_server_action(&pending).await;
+                    let (key, response) = match pending {
+                        PendingAsyncCall::ServerAction(act) => {
+                            let res = fetch_server_action(&act).await;
+                            (act.key, res)
+                        }
+                        PendingAsyncCall::ClientCapability(cap) => {
+                            let res = invoke_js_client_capability(&cap).await;
+                            (cap.key, res)
+                        }
+                    };
                     if NAV_EPOCH.with(Cell::get) != epoch {
                         return;
                     }
+                    IN_FLIGHT_ASYNC.with(|c| c.set(c.get().saturating_sub(1)));
                     ACTION_RESULTS.with(|cache| {
-                        cache.borrow_mut().insert(pending.key, response);
+                        cache.borrow_mut().insert(key, response);
                     });
                     if let Err(err) = dispatch_and_paint(&replay_event) {
                         report_error(&err);
@@ -382,7 +596,9 @@ fn dispatch_and_paint(dom_event: &DomEvent) -> Result<(), JsValue> {
                 });
                 return Ok(());
             }
-            ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
+            if IN_FLIGHT_ASYNC.with(Cell::get) == 0 {
+                ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
+            }
             return Err(html_err(err));
         }
     };
@@ -802,6 +1018,7 @@ fn navigate_to(dest: &str, push_history: bool) {
         cell.set(next);
         next
     });
+    IN_FLIGHT_ASYNC.with(|c| c.set(0));
     ACTION_RESULTS.with(|cache| cache.borrow_mut().clear());
     PENDING_ACTION.with(|slot| {
         *slot.borrow_mut() = None;
@@ -921,6 +1138,10 @@ fn apply_spa_swap(
     sync_embedded_script(document, &next_doc, "gr-artifact", "application/json");
     sync_embedded_script(document, &next_doc, "gr-load", "application/json");
 
+    if hydrate_in(document, "").is_err() {
+        return false;
+    }
+
     if push_history && let Ok(history) = window.history() {
         let _ = history.push_state_with_url(&JsValue::NULL, "", Some(dest));
     }
@@ -928,7 +1149,7 @@ fn apply_spa_swap(
         window.scroll_to_with_x_and_y(0.0, 0.0);
     }
 
-    hydrate_in(document, "").is_ok()
+    true
 }
 
 fn sync_embedded_script(document: &Document, next_doc: &Document, id: &str, script_type: &str) {
