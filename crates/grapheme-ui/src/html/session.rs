@@ -9,7 +9,7 @@ use grapheme_runtime::{AppSnapshot, RuntimeOptions, StoreSession};
 
 #[cfg(feature = "compiler")]
 use crate::browser::headless_effects;
-use crate::browser::{BrowserEffects, register_browser_module};
+use crate::browser::{BrowserEffects, register_artifact_client_modules, register_browser_module};
 use crate::load::{Diagnostic, LoadError};
 use crate::theme::ThemeBook;
 
@@ -27,6 +27,9 @@ pub(crate) fn open_artifact_session(
     effects: Arc<dyn BrowserEffects>,
 ) -> Result<Mounted, LoadError> {
     let themes = crate::program::prepare_artifact(&mut artifact);
+    let mut runtime_options = RuntimeOptions::default();
+    register_browser_module(&mut runtime_options.module_registry);
+    register_artifact_client_modules(&mut runtime_options.module_registry, &artifact);
     let mut session = StoreSession::new(artifact).map_err(|err| {
         one(Diagnostic {
             message: err.to_string(),
@@ -44,8 +47,6 @@ pub(crate) fn open_artifact_session(
             column: None,
         })
     })?;
-    let mut runtime_options = RuntimeOptions::default();
-    register_browser_module(&mut runtime_options.module_registry);
     Ok(Mounted {
         session,
         runtime_options,

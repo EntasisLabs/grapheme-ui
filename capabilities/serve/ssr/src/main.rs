@@ -142,6 +142,21 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
     let mut max_requests = cfg
         .and_then(|c| c.get("max_requests"))
         .and_then(JsonValue::as_u64);
+    let mut cross_origin_isolation: Option<String> = cfg
+        .and_then(|c| c.get("cross_origin_isolation"))
+        .and_then(parse_isolation_value);
+    let mut client_scripts: Vec<String> = cfg
+        .and_then(|c| c.get("client_scripts"))
+        .and_then(JsonValue::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(JsonValue::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
 
     if let Some(cli_args) = ctx.get("cli_args").and_then(JsonValue::as_array) {
         let strs: Vec<&str> = cli_args.iter().filter_map(JsonValue::as_str).collect();
@@ -200,6 +215,17 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
                     hmr_enabled = false;
                     i += 1;
                 }
+                "--cross-origin-isolation" => {
+                    cross_origin_isolation = Some("credentialless".to_string());
+                    i += 1;
+                }
+                "--client-script" => {
+                    let val = strs
+                        .get(i + 1)
+                        .ok_or("--client-script requires a script URL path")?;
+                    client_scripts.push((*val).to_string());
+                    i += 2;
+                }
                 "--max-requests" => {
                     let val = strs
                         .get(i + 1)
@@ -212,7 +238,7 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
                 }
                 flag if flag.starts_with('-') => {
                     return Err(format!(
-                        "unknown flag '{flag}' for `grapheme serve` (supported: --dev, --prod, --no-hmr, --host, --port/-p, --bind/-b, --routes, --public, --hydrate-pkg, --max-requests)"
+                        "unknown flag '{flag}' for `grapheme serve` (supported: --dev, --prod, --no-hmr, --host, --port/-p, --bind/-b, --routes, --public, --hydrate-pkg, --cross-origin-isolation, --client-script, --max-requests)"
                     ));
                 }
                 pos => {
@@ -247,7 +273,49 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
         "watch_paths": watch_paths,
         "hydrate_pkg": hydrate_pkg,
         "max_requests": max_requests,
+        "cross_origin_isolation": cross_origin_isolation,
+        "client_scripts": client_scripts,
     }))
+}
+
+fn parse_isolation_value(v: &JsonValue) -> Option<String> {
+    if let Some(b) = v.as_bool() {
+        return b.then(|| "credentialless".to_string());
+    }
+    if let Some(s) = v.as_str() {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("require-corp") {
+            return Some("require-corp".to_string());
+        }
+        if trimmed.eq_ignore_ascii_case("credentialless") || trimmed.eq_ignore_ascii_case("true") {
+            return Some("credentialless".to_string());
+        }
+    }
+    None
+}
+
+fn apply_isolation_headers(
+    headers: &mut serde_json::Map<String, JsonValue>,
+    isolation: Option<&str>,
+    is_static: bool,
+) {
+    let Some(coep) = isolation.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    headers.insert(
+        "cross-origin-opener-policy".to_string(),
+        JsonValue::String("same-origin".to_string()),
+    );
+    headers.insert(
+        "cross-origin-embedder-policy".to_string(),
+        JsonValue::String(coep.to_string()),
+    );
+    if is_static {
+        headers.insert(
+            "cross-origin-resource-policy".to_string(),
+            JsonValue::String("same-origin".to_string()),
+        );
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -401,6 +469,14 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
         .and_then(JsonValue::as_str)
         .unwrap_or("/pkg/hydrate_web.js")
         .to_string();
+    let cross_origin_isolation = parsed_cli
+        .get("cross_origin_isolation")
+        .cloned()
+        .unwrap_or(JsonValue::Null);
+    let client_scripts = parsed_cli
+        .get("client_scripts")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
 
     let raw_path = request
         .get("path")
@@ -415,6 +491,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                 "title": "Bad Request",
                 "message": msg,
                 "hmr_path": hmr_path,
+                "cross_origin_isolation": cross_origin_isolation,
             }));
         }
     };
@@ -486,6 +563,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                 "title": "Bad Request",
                 "message": "invalid bundled asset path",
                 "hmr_path": hmr_path,
+                "cross_origin_isolation": cross_origin_isolation,
             }));
         }
         return Ok(json!({
@@ -493,6 +571,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             "file_path": format!("package:assets/pkg/{pkg_file}"),
             "url_path": clean_path,
             "hmr_path": hmr_path,
+            "cross_origin_isolation": cross_origin_isolation,
         }));
     }
 
@@ -521,6 +600,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                     "file_path": full_path,
                     "url_path": clean_path,
                     "hmr_path": hmr_path,
+                    "cross_origin_isolation": cross_origin_isolation,
                 }));
             }
         }
@@ -747,6 +827,8 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             "loader_args": JsonValue::Object(loader_map),
             "hydrate_pkg": hydrate_pkg,
             "hmr_path": hmr_path,
+            "cross_origin_isolation": cross_origin_isolation,
+            "client_scripts": client_scripts,
             "meta": {
                 "title": site_title,
             }
@@ -759,6 +841,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
         "title": "404 — Not Found",
         "message": format!("No route matched '{clean_path}'."),
         "hmr_path": hmr_path,
+        "cross_origin_isolation": cross_origin_isolation,
     }))
 }
 
@@ -1014,6 +1097,24 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
         scripts.push_str("</script>");
     }
 
+    let cross_origin_isolation = args
+        .get("cross_origin_isolation")
+        .and_then(parse_isolation_value);
+
+    if let Some(client_scripts) = args.get("client_scripts").and_then(JsonValue::as_array) {
+        for script_url in client_scripts
+            .iter()
+            .filter_map(JsonValue::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let escaped = escape_html(script_url);
+            scripts.push_str(&format!(
+                "\n<script type=\"module\" src=\"{escaped}\"></script>"
+            ));
+        }
+    }
+
     if let Some(pkg) = hydrate_pkg {
         let escaped_pkg = escape_js_string(pkg);
         scripts.push_str(&format!(
@@ -1039,12 +1140,20 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
         format!("{}{scripts}", page.html)
     };
 
+    let mut headers = serde_json::Map::new();
+    headers.insert(
+        "content-type".to_string(),
+        JsonValue::String("text/html; charset=utf-8".to_string()),
+    );
+    headers.insert(
+        "cache-control".to_string(),
+        JsonValue::String("no-store".to_string()),
+    );
+    apply_isolation_headers(&mut headers, cross_origin_isolation.as_deref(), false);
+
     Ok(json!({
         "status": status,
-        "headers": {
-            "content-type": "text/html; charset=utf-8",
-            "cache-control": "no-store",
-        },
+        "headers": JsonValue::Object(headers),
         "body": html,
     }))
 }
@@ -1066,6 +1175,9 @@ fn op_render_error(args: &JsonValue) -> Result<JsonValue, String> {
         .get("hmr_path")
         .and_then(JsonValue::as_str)
         .filter(|s| !s.is_empty());
+    let cross_origin_isolation = args
+        .get("cross_origin_isolation")
+        .and_then(parse_isolation_value);
 
     let hmr_script = match hmr_path {
         Some(hmr) => format!(
@@ -1103,12 +1215,20 @@ fn op_render_error(args: &JsonValue) -> Result<JsonValue, String> {
         msg_esc = escape_html(message),
     );
 
+    let mut headers = serde_json::Map::new();
+    headers.insert(
+        "content-type".to_string(),
+        JsonValue::String("text/html; charset=utf-8".to_string()),
+    );
+    headers.insert(
+        "cache-control".to_string(),
+        JsonValue::String("no-store".to_string()),
+    );
+    apply_isolation_headers(&mut headers, cross_origin_isolation.as_deref(), false);
+
     Ok(json!({
         "status": status,
-        "headers": {
-            "content-type": "text/html; charset=utf-8",
-            "cache-control": "no-store",
-        },
+        "headers": JsonValue::Object(headers),
         "body": html,
     }))
 }
@@ -1122,14 +1242,25 @@ fn op_static_response(args: &JsonValue) -> Result<JsonValue, String> {
         .get("content_base64")
         .and_then(JsonValue::as_str)
         .ok_or("static_response requires 'content_base64'")?;
+    let cross_origin_isolation = args
+        .get("cross_origin_isolation")
+        .and_then(parse_isolation_value);
 
     let mime = mime_for_path(path);
+    let mut headers = serde_json::Map::new();
+    headers.insert(
+        "content-type".to_string(),
+        JsonValue::String(mime.to_string()),
+    );
+    headers.insert(
+        "cache-control".to_string(),
+        JsonValue::String("no-cache".to_string()),
+    );
+    apply_isolation_headers(&mut headers, cross_origin_isolation.as_deref(), true);
+
     Ok(json!({
         "status": 200,
-        "headers": {
-            "content-type": mime,
-            "cache-control": "no-cache",
-        },
+        "headers": JsonValue::Object(headers),
         "body_base64": content_base64,
     }))
 }
@@ -1140,13 +1271,24 @@ fn op_json_response(args: &JsonValue) -> Result<JsonValue, String> {
         .and_then(JsonValue::as_u64)
         .unwrap_or(200) as u16;
     let payload = args.get("payload").cloned().unwrap_or_else(|| json!({}));
+    let cross_origin_isolation = args
+        .get("cross_origin_isolation")
+        .and_then(parse_isolation_value);
     let body = serde_json::to_string(&payload).map_err(|e| format!("serialize json: {e}"))?;
+    let mut headers = serde_json::Map::new();
+    headers.insert(
+        "content-type".to_string(),
+        JsonValue::String("application/json; charset=utf-8".to_string()),
+    );
+    headers.insert(
+        "cache-control".to_string(),
+        JsonValue::String("no-store".to_string()),
+    );
+    apply_isolation_headers(&mut headers, cross_origin_isolation.as_deref(), false);
+
     Ok(json!({
         "status": status,
-        "headers": {
-            "content-type": "application/json; charset=utf-8",
-            "cache-control": "no-store",
-        },
+        "headers": JsonValue::Object(headers),
         "body": body,
     }))
 }
@@ -1569,6 +1711,76 @@ glyph PostApp on PostState {
                 .iter()
                 .any(|b| b["name"].as_str() == Some("Divider")),
             "capabilities/serve/catalog/v2.json must include merged rndr_view widgets such as Divider"
+        );
+    }
+
+    #[test]
+    fn cross_origin_isolation_and_client_scripts_are_emitted() {
+        let parsed = op_parse_cli(&json!({
+            "context": {
+                "config": {
+                    "cross_origin_isolation": true,
+                    "client_scripts": ["/unkernel-bridge.mjs"]
+                },
+                "cli_args": []
+            }
+        }))
+        .expect("parse_cli");
+        assert_eq!(parsed["cross_origin_isolation"], "credentialless");
+        assert_eq!(parsed["client_scripts"], json!(["/unkernel-bridge.mjs"]));
+
+        let static_resp = op_static_response(&json!({
+            "path": "unkernel-bridge.mjs",
+            "content_base64": "Y29uc29sZS5sb2coMSk=",
+            "cross_origin_isolation": "credentialless",
+        }))
+        .expect("static_response");
+        assert_eq!(
+            static_resp["headers"]["cross-origin-opener-policy"],
+            "same-origin"
+        );
+        assert_eq!(
+            static_resp["headers"]["cross-origin-embedder-policy"],
+            "credentialless"
+        );
+        assert_eq!(
+            static_resp["headers"]["cross-origin-resource-policy"],
+            "same-origin"
+        );
+
+        let source = r#"
+state S { msg: String = "hi" }
+mutation Noop on S { apply { msg: $msg } }
+view V on S { Text($msg) }
+glyph P on S { V }
+"#;
+        let catalog = include_str!("../../catalog/v2.json");
+        let engine = grapheme_sdk::GraphemeEngine::builder()
+            .element_catalog(catalog)
+            .expect("catalog")
+            .build();
+        let artifact = engine.compile_artifact(source).expect("compile");
+        let page_resp = op_render_page(&json!({
+            "source": source,
+            "artifact": artifact,
+            "hydrate_pkg": "/_gr/pkg/hydrate_slim.js",
+            "cross_origin_isolation": true,
+            "client_scripts": ["/unkernel-bridge.mjs"],
+            "status": 200,
+        }))
+        .expect("render_page");
+        assert_eq!(
+            page_resp["headers"]["cross-origin-opener-policy"],
+            "same-origin"
+        );
+        assert_eq!(
+            page_resp["headers"]["cross-origin-embedder-policy"],
+            "credentialless"
+        );
+        let body = page_resp["body"].as_str().expect("body");
+        assert!(
+            body.contains("<script type=\"module\" src=\"/unkernel-bridge.mjs\"></script>"),
+            "{body}"
         );
     }
 }

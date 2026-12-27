@@ -41,10 +41,11 @@ iterator DispatchPlan on Any {
 }
 
 iterator ServeStatic on Any {
-  fs.read_base64(path: $state.file_path)
+  fs.read_base64(path: $state.file_path, pass: $state)
   |> serve_ssr.static_response(
     path: $state.path,
-    content_base64: $state.content_base64
+    content_base64: $state.content_base64,
+    cross_origin_isolation: $state.pass.cross_origin_isolation
   )
 }
 
@@ -92,6 +93,8 @@ iterator RenderRouteOk on Any {
     status: $state.pass.status,
     hydrate_pkg: $state.pass.hydrate_pkg,
     hmr_path: $state.pass.hmr_path,
+    cross_origin_isolation: $state.pass.cross_origin_isolation,
+    client_scripts: $state.pass.client_scripts,
     meta: $state.pass.meta,
     artifact: $state.artifact
   )
@@ -102,7 +105,8 @@ iterator RenderRouteError on Any {
     status: 500,
     title: "Route Compile / Loader Error",
     message: $state.diagnostic,
-    hmr_path: $state.pass.hmr_path
+    hmr_path: $state.pass.hmr_path,
+    cross_origin_isolation: $state.pass.cross_origin_isolation
   )
 }
 
@@ -111,7 +115,8 @@ iterator ServeError on Any {
     status: $state.status,
     title: $state.title,
     message: $state.message,
-    hmr_path: $state.hmr_path
+    hmr_path: $state.hmr_path,
+    cross_origin_isolation: $state.cross_origin_isolation
   )
 }
 
@@ -120,6 +125,7 @@ iterator ServeNotFound on Any {
     status: 404,
     title: $state.title,
     message: $state.message,
-    hmr_path: $state.hmr_path
+    hmr_path: $state.hmr_path,
+    cross_origin_isolation: $state.cross_origin_isolation
   )
 }
