@@ -145,18 +145,17 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
     let mut cross_origin_isolation: Option<String> = cfg
         .and_then(|c| c.get("cross_origin_isolation"))
         .and_then(parse_isolation_value);
-    let mut client_scripts: Vec<String> = cfg
+    let mut client_scripts: Vec<String> = Vec::new();
+    if let Some(arr) = cfg
         .and_then(|c| c.get("client_scripts"))
         .and_then(JsonValue::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(JsonValue::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    {
+        for item in arr {
+            if let Some(raw) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                client_scripts.push(validate_client_script_url(raw)?);
+            }
+        }
+    }
 
     if let Some(cli_args) = ctx.get("cli_args").and_then(JsonValue::as_array) {
         let strs: Vec<&str> = cli_args.iter().filter_map(JsonValue::as_str).collect();
@@ -223,7 +222,7 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
                     let val = strs
                         .get(i + 1)
                         .ok_or("--client-script requires a script URL path")?;
-                    client_scripts.push((*val).to_string());
+                    client_scripts.push(validate_client_script_url(val)?);
                     i += 2;
                 }
                 "--max-requests" => {
@@ -276,6 +275,25 @@ fn op_parse_cli(args: &JsonValue) -> Result<JsonValue, String> {
         "cross_origin_isolation": cross_origin_isolation,
         "client_scripts": client_scripts,
     }))
+}
+
+fn validate_client_script_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with('/') || trimmed.starts_with("//") || trimmed.starts_with("/\\") {
+        return Err(format!(
+            "client_scripts entry '{trimmed}' must be a same-origin relative path starting with '/'"
+        ));
+    }
+    if trimmed.contains('\\')
+        || trimmed
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
+    {
+        return Err(format!(
+            "client_scripts entry '{trimmed}' contains disallowed characters"
+        ));
+    }
+    Ok(trimmed.to_string())
 }
 
 fn parse_isolation_value(v: &JsonValue) -> Option<String> {
@@ -646,6 +664,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             return Ok(json!({
                 "kind": "action_error",
                 "status": 405,
+                "cross_origin_isolation": cross_origin_isolation,
                 "payload": {
                     "ok": false,
                     "refused": true,
@@ -658,6 +677,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             return Ok(json!({
                 "kind": "action_error",
                 "status": 403,
+                "cross_origin_isolation": cross_origin_isolation,
                 "payload": {
                     "ok": false,
                     "status": 403,
@@ -672,6 +692,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
             return Ok(json!({
                 "kind": "action_error",
                 "status": 400,
+                "cross_origin_isolation": cross_origin_isolation,
                 "payload": {
                     "ok": false,
                     "refused": true,
@@ -693,6 +714,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                     return Ok(json!({
                         "kind": "action_error",
                         "status": 400,
+                        "cross_origin_isolation": cross_origin_isolation,
                         "payload": {
                             "ok": false,
                             "refused": false,
@@ -713,6 +735,7 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                 return Ok(json!({
                     "kind": "action_error",
                     "status": 400,
+                    "cross_origin_isolation": cross_origin_isolation,
                     "payload": {
                         "ok": false,
                         "refused": true,
@@ -763,12 +786,14 @@ fn op_resolve_plan(args: &JsonValue) -> Result<JsonValue, String> {
                     "loader_args": JsonValue::Object(loader_map),
                     "payload": payload,
                     "client_state": client_state,
+                    "cross_origin_isolation": cross_origin_isolation,
                 }));
             }
         }
         return Ok(json!({
             "kind": "action_error",
             "status": 404,
+            "cross_origin_isolation": cross_origin_isolation,
             "payload": {
                 "ok": false,
                 "refused": false,
@@ -860,15 +885,15 @@ fn validate_action_csrf(request: &JsonValue) -> Result<(), (&'static str, String
     let mut has_same_origin_proof = false;
 
     if let Some(fetch_site) = get_header("sec-fetch-site").map(str::trim) {
-        if fetch_site.eq_ignore_ascii_case("cross-site") {
-            return Err((
-                "csrf_cross_site",
-                "cross-site server action requests are forbidden (Sec-Fetch-Site: cross-site)"
-                    .to_string(),
-            ));
-        }
         if fetch_site.eq_ignore_ascii_case("same-origin") {
             has_same_origin_proof = true;
+        } else if !fetch_site.eq_ignore_ascii_case("none") {
+            return Err((
+                "csrf_cross_site",
+                format!(
+                    "non-same-origin server action requests are forbidden (Sec-Fetch-Site: {fetch_site})"
+                ),
+            ));
         }
     }
 
@@ -978,6 +1003,9 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
         .get("hmr_path")
         .and_then(JsonValue::as_str)
         .filter(|s| !s.is_empty());
+    let cross_origin_isolation = args
+        .get("cross_origin_isolation")
+        .and_then(parse_isolation_value);
 
     let mut meta = PageMeta::default();
     if let Some(meta_obj) = args.get("meta").and_then(JsonValue::as_object) {
@@ -1009,6 +1037,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
             "title": "Missing Compiled Artifact",
             "message": "serve_ssr.render_page requires a pre-compiled 'artifact' from compiler.eval_store(include_artifact: true)",
             "hmr_path": hmr_path,
+            "cross_origin_isolation": cross_origin_isolation,
         }));
     };
     let mut artifact: grapheme_artifact::ArtifactEnvelope =
@@ -1020,6 +1049,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
                     "title": "Artifact Decode Error",
                     "message": err.to_string(),
                     "hmr_path": hmr_path,
+                    "cross_origin_isolation": cross_origin_isolation,
                 }));
             }
         };
@@ -1043,6 +1073,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
                 "title": "Artifact Mount Error",
                 "message": err.to_string(),
                 "hmr_path": hmr_path,
+                "cross_origin_isolation": cross_origin_isolation,
             }));
         }
     };
@@ -1059,6 +1090,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
                     "title": format!("Loader '{loader_name}' Error"),
                     "message": err.to_string(),
                     "hmr_path": hmr_path,
+                    "cross_origin_isolation": cross_origin_isolation,
                 }));
             }
         }
@@ -1072,6 +1104,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
                 "title": "Document Render Error",
                 "message": err.to_string(),
                 "hmr_path": hmr_path,
+                "cross_origin_isolation": cross_origin_isolation,
             }));
         }
     };
@@ -1083,7 +1116,7 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
 
     if !embedded_artifact_json.is_empty() {
         scripts.push_str("\n<script type=\"application/json\" id=\"gr-artifact\">");
-        scripts.push_str(&escape_script_body(&embedded_artifact_json));
+        scripts.push_str(&escape_json_script_body(&embedded_artifact_json));
         scripts.push_str("</script>");
     }
 
@@ -1093,13 +1126,9 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
             "args": loader_args.unwrap_or_else(|| json!({})),
         });
         scripts.push_str("\n<script type=\"application/json\" id=\"gr-load\">");
-        scripts.push_str(&escape_script_body(&payload.to_string()));
+        scripts.push_str(&escape_json_script_body(&payload.to_string()));
         scripts.push_str("</script>");
     }
-
-    let cross_origin_isolation = args
-        .get("cross_origin_isolation")
-        .and_then(parse_isolation_value);
 
     if let Some(client_scripts) = args.get("client_scripts").and_then(JsonValue::as_array) {
         for script_url in client_scripts
@@ -1108,7 +1137,8 @@ fn op_render_page(args: &JsonValue) -> Result<JsonValue, String> {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            let escaped = escape_html(script_url);
+            let valid = validate_client_script_url(script_url)?;
+            let escaped = escape_html(&valid);
             scripts.push_str(&format!(
                 "\n<script type=\"module\" src=\"{escaped}\"></script>"
             ));
@@ -1314,16 +1344,70 @@ fn mime_for_path(path: &str) -> &'static str {
     }
 }
 
+/// Escape JSON embedded inside `<script type="application/json">` so no HTML
+/// parser sequence (`</script>`, `<!--`, `-->`, `<script`) in any case can
+/// break out of the script element while preserving 100% valid JSON.
+fn escape_json_script_body(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Case-insensitively neutralize `</script` and `<!--` inside raw text
+/// `<script type="text/grapheme">` blocks.
 fn escape_script_body(raw: &str) -> String {
-    raw.replace("</script", "<\\/script")
-        .replace("</SCRIPT", "<\\/SCRIPT")
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if bytes.len().saturating_sub(i) >= 8
+                && bytes[i + 1] == b'/'
+                && bytes[i + 2..i + 8].eq_ignore_ascii_case(b"script")
+            {
+                out.push_str("<\\/");
+                i += 2;
+                continue;
+            }
+            if bytes.len().saturating_sub(i) >= 4 && &bytes[i..i + 4] == b"<!--" {
+                out.push_str("<\\!--");
+                i += 4;
+                continue;
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 fn escape_js_string(raw: &str) -> String {
-    raw.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 fn escape_html(raw: &str) -> String {
@@ -1782,5 +1866,68 @@ glyph P on S { V }
             body.contains("<script type=\"module\" src=\"/unkernel-bridge.mjs\"></script>"),
             "{body}"
         );
+    }
+
+    #[test]
+    fn rejects_external_and_javascript_client_scripts() {
+        for bad in [
+            "https://evil.example/pwn.js",
+            "//evil.example/pwn.js",
+            "javascript:alert(1)",
+            "/ok.js\" onload=\"alert(1)",
+            "/\\evil.example/a.js",
+        ] {
+            let err = op_parse_cli(&json!({
+                "context": {
+                    "config": { "client_scripts": [bad] },
+                    "cli_args": []
+                }
+            }))
+            .expect_err(&format!("client_scripts '{bad}' must be rejected"));
+            assert!(err.contains("client_scripts"), "{err}");
+        }
+    }
+
+    #[test]
+    fn escapes_mixed_case_script_close_and_rejects_same_site_csrf() {
+        let escaped_raw = escape_script_body("hello </ScRiPt><img src=x><!--comment");
+        assert!(
+            !escaped_raw.to_ascii_lowercase().contains("</script"),
+            "{escaped_raw}"
+        );
+        assert!(!escaped_raw.contains("<!--"), "{escaped_raw}");
+
+        let escaped_json = escape_json_script_body("{\"a\":\"</ScRiPt><script>\"}");
+        assert!(!escaped_json.contains('<'), "{escaped_json}");
+        assert!(!escaped_json.contains('>'), "{escaped_json}");
+        let parsed: JsonValue = serde_json::from_str(&escaped_json).expect("still valid json");
+        assert_eq!(parsed["a"], "</ScRiPt><script>");
+
+        let escaped_js = escape_js_string("/pkg/</script>");
+        assert!(!escaped_js.contains('<'), "{escaped_js}");
+
+        let route_entries = json!([
+            { "rel_path": "index.gr", "path": "/site/routes/index.gr", "is_file": true },
+        ]);
+        let same_site = op_resolve_plan(&json!({
+            "request": {
+                "method": "POST",
+                "path": "/_gr/action/SaveNote",
+                "headers": {
+                    "host": "app.example.com",
+                    "sec-fetch-site": "same-site",
+                    "x-gr-action": "1"
+                },
+                "query": {},
+                "cookies": {},
+                "body": "{\"route\":\"/\",\"payload\":{}}",
+            },
+            "route_entries": route_entries,
+            "public_entries": [],
+        }))
+        .expect("same-site plan");
+        assert_eq!(same_site["kind"], "action_error", "{same_site}");
+        assert_eq!(same_site["status"], 403, "{same_site}");
+        assert_eq!(same_site["payload"]["reason"], "csrf_cross_site");
     }
 }

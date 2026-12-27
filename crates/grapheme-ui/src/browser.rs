@@ -446,6 +446,24 @@ fn is_builtin_browser_or_stdlib_module(module: &str) -> bool {
     )
 }
 
+fn is_host_only_module(module: &str) -> bool {
+    matches!(
+        module,
+        "fs" | "io"
+            | "net"
+            | "http"
+            | "tcp"
+            | "sql"
+            | "surreal"
+            | "secrets"
+            | "env"
+            | "smtp"
+            | "compiler"
+            | "process"
+            | "os"
+    )
+}
+
 /// Scan a compiled artifact's MIR and register any external client capability
 /// modules (such as `unkernel.*`) as `MirV1` host modules on `registry`, so
 /// browser hydration can dispatch them through [`BrowserEffects::invoke_client_capability_result`].
@@ -476,7 +494,10 @@ pub fn register_artifact_client_modules(
                 let Some(module_id) = module_id else {
                     continue;
                 };
-                if module_id.is_empty() || is_builtin_browser_or_stdlib_module(&module_id) {
+                if module_id.is_empty()
+                    || is_builtin_browser_or_stdlib_module(&module_id)
+                    || is_host_only_module(&module_id)
+                {
                     continue;
                 }
                 let op_name = if !op.is_empty() {
@@ -569,7 +590,7 @@ pub fn dispatch_browser_call(
         };
     }
     if module != "browser" {
-        if is_builtin_browser_or_stdlib_module(&module) {
+        if is_builtin_browser_or_stdlib_module(&module) || is_host_only_module(&module) {
             return None;
         }
         return Some(effects.invoke_client_capability_result(
@@ -1336,5 +1357,18 @@ query NeedsHttp {
         assert_eq!(ok["module"], "unkernel");
         assert_eq!(ok["op"], "exec");
         assert_eq!(ok["stdout"], "Linux unkernel (uname)");
+
+        let fs_call = CapabilityCall {
+            capability: "fs.read_file".to_string(),
+            module: Some("fs".to_string()),
+            op: "read_file".to_string(),
+            args: json!({ "path": "/etc/passwd" }),
+            arg_count: 1,
+            step_index: 0,
+        };
+        assert!(
+            dispatch_browser_call(&wired, &fs_call).is_none(),
+            "host-only modules like fs must not dispatch to JS client bridge"
+        );
     }
 }

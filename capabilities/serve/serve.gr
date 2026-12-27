@@ -67,7 +67,8 @@ iterator ServeAction on Any {
 iterator ServeActionError on Any {
   serve_ssr.json_response(
     status: $state.status,
-    payload: $state.payload
+    payload: $state.payload,
+    cross_origin_isolation: $state.cross_origin_isolation
   )
 }
 
